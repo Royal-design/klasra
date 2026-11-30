@@ -41,6 +41,7 @@ import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
+import { useSchoolTerminology } from "@/hooks/use-school-terminology";
 import type {
   AcademicYear,
   ClassGroup,
@@ -90,10 +91,24 @@ type EditState =
 
 export default function SchoolAcademicsPage() {
   const { activeMembership } = useAuth();
+  const terminology = useSchoolTerminology();
   const schoolId = activeMembership?.school_id;
   const isSchoolAdmin = activeMembership?.role === "school_admin";
   const queryClient = useQueryClient();
   const [tab, setTab] = React.useState<TabKey>("years");
+
+  const dynamicTabs = React.useMemo(
+    () => [
+      { key: "years" as TabKey, label: "Academic Years" },
+      { key: "terms" as TabKey, label: terminology.termPlural },
+      { key: "levels" as TabKey, label: terminology.yearLevelPlural },
+      { key: "classes" as TabKey, label: terminology.classGroupPlural },
+      { key: "subjects" as TabKey, label: "Subjects" },
+      { key: "offerings" as TabKey, label: "Offerings" },
+      { key: "enrollments" as TabKey, label: "Enrollments" },
+    ],
+    [terminology]
+  );
 
   // Create form states
   const [yearName, setYearName] = React.useState("");
@@ -601,7 +616,7 @@ export default function SchoolAcademicsPage() {
 
           {/* Tabs */}
           <div className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-card p-1.5">
-            {TABS.map((t) => (
+            {dynamicTabs.map((t) => (
               <button
                 key={t.key}
                 type="button"

@@ -34,6 +34,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
+import { CardListSkeleton, GridCardsSkeleton } from "@/components/ui/skeleton";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import type {
@@ -224,10 +225,7 @@ export default function TeacherOfferingsPage() {
 
           {/* Offering Switcher Cards */}
           {offeringsQuery.isLoading ? (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading your assigned subject offerings...
-            </div>
+            <GridCardsSkeleton cards={3} />
           ) : offerings.length === 0 ? (
             <EmptyState
               icon={BookOpen}
@@ -386,10 +384,7 @@ export default function TeacherOfferingsPage() {
                     </CardHeader>
                     <CardContent className="space-y-4">
                       {lessonsQuery.isLoading ? (
-                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          Loading lessons...
-                        </div>
+                        <CardListSkeleton rows={2} />
                       ) : lessons.length === 0 ? (
                         <EmptyState
                           icon={BookOpen}

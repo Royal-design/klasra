@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Label } from "@/components/ui/label";
+import { GridCardsSkeleton } from "@/components/ui/skeleton";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import type {
@@ -270,10 +271,7 @@ export default function StudentClassesPage() {
           </div>
 
           {offeringsQuery.isLoading ? (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading your classes...
-            </div>
+            <GridCardsSkeleton cards={3} />
           ) : offerings.length === 0 ? (
             <EmptyState
               icon={BookOpen}

@@ -15,6 +15,7 @@ import { PortalShell } from "@/components/layout/portal-shell";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { GridCardsSkeleton } from "@/components/ui/skeleton";
 import { apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import type {
@@ -119,10 +120,7 @@ export default function ParentChildrenPage() {
           </div>
 
           {childrenQuery.isLoading ? (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading approved children...
-            </div>
+            <GridCardsSkeleton cards={2} />
           ) : children.length === 0 ? (
             <EmptyState
               icon={HeartHandshake}

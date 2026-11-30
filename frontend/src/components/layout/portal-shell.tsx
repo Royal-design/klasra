@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Search,
   Settings,
   Shield,
   SlidersHorizontal,
@@ -28,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/select-field";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ChangePasswordDialog } from "@/components/layout/change-password-dialog";
+import { CommandPalette } from "@/components/layout/command-palette";
 import { useAuth } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +47,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     useAuth();
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [changePwOpen, setChangePwOpen] = React.useState(false);
+  const [cmdOpen, setCmdOpen] = React.useState(false);
 
   React.useEffect(() => {
     if (!isLoading && !user) {
@@ -335,6 +338,17 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setCmdOpen(true)}
+              className="hidden items-center gap-2 rounded-xl border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground md:inline-flex cursor-pointer"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>Quick jump...</span>
+              <kbd className="rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+                Ctrl K
+              </kbd>
+            </button>
             <div className="hidden text-right sm:block">
               <p className="text-xs font-bold text-foreground">{user.full_name}</p>
               <p className="text-[11px] text-muted-foreground">{user.email}</p>
@@ -351,6 +365,13 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       <ChangePasswordDialog
         open={changePwOpen}
         onOpenChange={setChangePwOpen}
+      />
+      <CommandPalette
+        open={cmdOpen}
+        onOpenChange={setCmdOpen}
+        navItems={navItems}
+        onOpenChangePassword={() => setChangePwOpen(true)}
+        onLogout={handleLogout}
       />
     </div>
   );
