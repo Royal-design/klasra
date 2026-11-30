@@ -27,8 +27,8 @@ class Settings(BaseSettings):
     # Comma-separated or JSON list of trusted frontend origins. Never allow "*".
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
-    # Session & cookie hardening
-    session_ttl_hours: int = 12
+    # Session & cookie hardening (168 hours = 7 days)
+    session_ttl_hours: int = 168
     password_reset_ttl_minutes: int = 30
     cookie_secure: bool = True
 
