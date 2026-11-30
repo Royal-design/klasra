@@ -12,6 +12,8 @@ import {
   Mail,
   Plus,
   Search,
+  Shield,
+  Trash2,
   Upload,
   UserCheck,
   Users,
@@ -76,7 +78,9 @@ export default function SchoolUsersPage() {
   const [page, setPage] = React.useState(1);
   const [q, setQ] = React.useState("");
   const [roleFilter, setRoleFilter] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState("");
   const [suspendTarget, setSuspendTarget] = React.useState<SchoolUser | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<SchoolUser | null>(null);
   const [rejectTarget, setRejectTarget] = React.useState<StudentRegistrationRequest | null>(null);
 
   // Create user form (passwordless — emails 24h password setup link)
@@ -102,11 +106,12 @@ export default function SchoolUsersPage() {
   const enabled = Boolean(schoolId && isSchoolAdmin);
 
   const usersQuery = useQuery<PaginatedResponse<SchoolUser>>({
-    queryKey: ["school", schoolId, "users", page, q, roleFilter],
+    queryKey: ["school", schoolId, "users", page, q, roleFilter, statusFilter],
     queryFn: () => {
       const params = new URLSearchParams({ page: String(page), page_size: "15" });
       if (q.trim()) params.set("q", q.trim());
       if (roleFilter) params.set("role", roleFilter);
+      if (statusFilter) params.set("status", statusFilter);
       return apiRequest(`/schools/${schoolId}/users?${params.toString()}`);
     },
     enabled: enabled && tab === "directory",
@@ -149,18 +154,47 @@ export default function SchoolUsersPage() {
   });
 
   const updateMembershipMutation = useMutation({
-    mutationFn: ({ membershipId, status }: { membershipId: string; status: string }) =>
+    mutationFn: ({
+      membershipId,
+      status,
+      role,
+    }: {
+      membershipId: string;
+      status?: string;
+      role?: string;
+    }) =>
       apiRequest(`/schools/${schoolId}/memberships/${membershipId}`, {
         method: "PATCH",
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({
+          ...(status ? { status } : {}),
+          ...(role ? { role } : {}),
+        }),
       }),
     onSuccess: () => {
-      toast.success("Membership status updated.");
+      toast.success("Membership updated.");
       setSuspendTarget(null);
       queryClient.invalidateQueries({ queryKey: ["school", schoolId, "users"] });
     },
     onError: (err) => {
       toast.error(err instanceof ApiClientError ? err.message : "Could not update membership.");
+    },
+  });
+
+  const deleteMembershipMutation = useMutation({
+    mutationFn: (membershipId: string) =>
+      apiRequest(`/schools/${schoolId}/memberships/${membershipId}`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      toast.success("Member deleted permanently.");
+      setDeleteTarget(null);
+      queryClient.invalidateQueries({ queryKey: ["school", schoolId, "users"] });
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof ApiClientError ? err.message : "Could not delete member."
+      );
+      setDeleteTarget(null);
     },
   });
 
@@ -410,12 +444,25 @@ export default function SchoolUsersPage() {
                         setRoleFilter(e.target.value);
                         setPage(1);
                       }}
-                      className="sm:w-40"
+                      className="sm:w-36"
                     >
                       <option value="">All roles</option>
                       <option value="teacher">Teacher</option>
                       <option value="student">Student</option>
                       <option value="school_admin">School Admin</option>
+                    </SelectField>
+                    <SelectField
+                      value={statusFilter}
+                      onChange={(e) => {
+                        setStatusFilter(e.target.value);
+                        setPage(1);
+                      }}
+                      className="sm:w-36"
+                    >
+                      <option value="">All statuses</option>
+                      <option value="active">Active</option>
+                      <option value="pending">Pending</option>
+                      <option value="revoked">Suspended</option>
                     </SelectField>
                   </div>
                 </CardHeader>
@@ -433,7 +480,7 @@ export default function SchoolUsersPage() {
                           {u.email} · <span className="font-mono">{u.role}</span>
                         </p>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <Badge
                           variant={
                             u.status === "active"
@@ -445,6 +492,24 @@ export default function SchoolUsersPage() {
                         >
                           {u.status}
                         </Badge>
+                        {u.status === "active" && u.role === "teacher" && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            title="Promote to School Admin"
+                            disabled={updateMembershipMutation.isPending}
+                            onClick={() =>
+                              updateMembershipMutation.mutate({
+                                membershipId: u.membership_id,
+                                role: "school_admin",
+                              })
+                            }
+                          >
+                            <Shield className="h-3.5 w-3.5" />
+                            Make Admin
+                          </Button>
+                        )}
                         {u.status !== "revoked" ? (
                           <Button
                             variant="outline"
@@ -465,6 +530,18 @@ export default function SchoolUsersPage() {
                             }
                           >
                             Restore
+                          </Button>
+                        )}
+                        {u.status !== "active" && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Delete ${u.full_name}`}
+                            className="text-muted-foreground hover:text-destructive"
+                            onClick={() => setDeleteTarget(u)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
                           </Button>
                         )}
                       </div>
@@ -815,6 +892,33 @@ export default function SchoolUsersPage() {
                 membershipId: suspendTarget.membership_id,
                 status: "revoked",
               });
+            }}
+          />
+
+          {/* Confirm Delete Suspended/Pending Member Modal */}
+          <ConfirmDialog
+            open={Boolean(deleteTarget)}
+            onOpenChange={(open) => {
+              if (!open) setDeleteTarget(null);
+            }}
+            variant="destructive"
+            title={`Permanently delete ${deleteTarget?.full_name}?`}
+            description={
+              <>
+                Delete{" "}
+                <strong className="text-foreground">
+                  {deleteTarget?.full_name}
+                </strong>{" "}
+                ({deleteTarget?.email}) from this school? If they have existing
+                enrollments, grades, attendance, or teaching records, deletion
+                will be blocked so school history stays intact.
+              </>
+            }
+            confirmLabel="Delete Permanently"
+            isPending={deleteMembershipMutation.isPending}
+            onConfirm={() => {
+              if (!deleteTarget) return;
+              deleteMembershipMutation.mutate(deleteTarget.membership_id);
             }}
           />
 

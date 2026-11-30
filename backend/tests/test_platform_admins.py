@@ -145,3 +145,81 @@ def test_platform_admin_invite_accept_revoke_and_guards(
         "platform_admin.granted",
         "platform_admin.revoked",
     } <= actions
+
+
+def test_branded_html_email_template_and_safe_delete_school_member(
+    env: tuple[TestClient, sessionmaker[Session], InMemoryEmailProvider],
+) -> None:
+    from app.services.email import render_branded_email_html
+
+    rendered = render_branded_email_html(
+        "Welcome to Royal College",
+        '<p>Hello Student 1,</p><p><a href="http://localhost:3000/reset-password?token=abc">Set your password</a></p>',
+    )
+    assert "<!DOCTYPE html>" in rendered
+    assert "Klasra" in rendered
+    assert "background-color: #10B981" in rendered
+    assert "http://localhost:3000/reset-password?token=abc" in rendered
+
+    client, _session_local, _email_provider = env
+    p_csrf = _login(client, "admin@klasra.com", "PlatformSecret123!")
+    school_id = client.post(
+        "/api/v1/schools",
+        headers={"X-CSRF-Token": p_csrf},
+        json={
+            "name": "Royal College",
+            "slug": "royal-college",
+            "initial_admin": {
+                "email": "principal@royal.edu",
+                "full_name": "Principal",
+                "password": "SchoolAdminPass123!",
+            },
+        },
+    ).json()["school"]["id"]
+
+    s_csrf = _login(client, "principal@royal.edu", "SchoolAdminPass123!")
+    created = client.post(
+        f"/api/v1/schools/{school_id}/users",
+        headers={"X-CSRF-Token": s_csrf},
+        json={
+            "email": "temp.student@royal.edu",
+            "full_name": "Temp Student",
+            "password": "StudentPassword123!",
+            "role": "student",
+        },
+    ).json()
+    membership_id = created["membership_id"]
+
+    # Active user cannot be deleted before suspending (409 MUST_SUSPEND_FIRST)
+    del_active = client.delete(
+        f"/api/v1/schools/{school_id}/memberships/{membership_id}",
+        headers={"X-CSRF-Token": s_csrf},
+    )
+    assert del_active.status_code == 409
+    assert del_active.json()["error"]["code"] == "MUST_SUSPEND_FIRST"
+
+    # Suspend user, then safe-delete succeeds (204)
+    rev = client.patch(
+        f"/api/v1/schools/{school_id}/memberships/{membership_id}",
+        headers={"X-CSRF-Token": s_csrf},
+        json={"status": "revoked"},
+    )
+    assert rev.status_code == 200
+    del_revoked = client.delete(
+        f"/api/v1/schools/{school_id}/memberships/{membership_id}",
+        headers={"X-CSRF-Token": s_csrf},
+    )
+    assert del_revoked.status_code == 204, del_revoked.text
+
+    # Email can now be cleanly reused since orphan user was cleaned up
+    recreate = client.post(
+        f"/api/v1/schools/{school_id}/users",
+        headers={"X-CSRF-Token": s_csrf},
+        json={
+            "email": "temp.student@royal.edu",
+            "full_name": "Temp Student Re-Added",
+            "password": "StudentPassword123!",
+            "role": "student",
+        },
+    )
+    assert recreate.status_code == 201

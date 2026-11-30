@@ -25,6 +25,7 @@ from app.schemas.pagination import (
 )
 from app.services.membership import (
     create_school_user,
+    delete_school_membership,
     list_school_users,
     update_school_membership,
 )
@@ -121,3 +122,21 @@ def update_school_membership_endpoint(
         actor_user_id=school_auth.user.id,
     )
     return _to_school_user_response(user, membership)
+
+
+@router.delete(
+    "/memberships/{membership_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Safely delete a suspended or pending school membership when unused (School Admin)",
+)
+def delete_school_membership_endpoint(
+    membership_id: uuid.UUID,
+    school_auth: SchoolAuthContext = Depends(require_school_admin),
+    db: Session = Depends(get_db),
+) -> None:
+    delete_school_membership(
+        db,
+        school_id=school_auth.school.id,
+        membership_id=membership_id,
+        actor_user_id=school_auth.user.id,
+    )
