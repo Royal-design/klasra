@@ -14,6 +14,7 @@ from app.api.v1.health import router as health_router
 from app.api.v1.imports import router as imports_router
 from app.api.v1.lessons import router as lessons_router
 from app.api.v1.memberships import router as memberships_router
+from app.api.v1.platform_admins import router as platform_admins_router
 from app.api.v1.registrations import router as registrations_router
 from app.api.v1.schools import router as schools_router
 from app.api.v1.staff_invites import router as staff_invites_router
@@ -22,6 +23,7 @@ api_router = APIRouter()
 api_router.include_router(health_router)
 api_router.include_router(auth_router)
 api_router.include_router(schools_router)
+api_router.include_router(platform_admins_router)
 api_router.include_router(memberships_router)
 api_router.include_router(academic_router)
 api_router.include_router(teacher_academic_router)

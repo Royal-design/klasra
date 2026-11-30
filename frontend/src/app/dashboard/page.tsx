@@ -44,12 +44,20 @@ export default function DashboardPage() {
 
   const quickActions: QuickAction[] = [];
   if (user?.is_platform_admin) {
-    quickActions.push({
-      title: "Schools Directory",
-      description: "Onboard new schools, inspect status, or suspend/reactivate.",
-      href: "/platform/schools",
-      icon: Shield,
-    });
+    quickActions.push(
+      {
+        title: "Schools Directory",
+        description: "Onboard new schools, inspect status, or suspend/reactivate.",
+        href: "/platform/schools",
+        icon: Shield,
+      },
+      {
+        title: "Platform Admins",
+        description: "Invite co-administrators by email or revoke platform access.",
+        href: "/platform/admins",
+        icon: Users,
+      }
+    );
   }
   const role = activeMembership?.role;
   if (role === "school_admin") {

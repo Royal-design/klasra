@@ -62,12 +62,20 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
     if (!user) return items;
 
     if (user.is_platform_admin) {
-      items.push({
-        label: "Schools Directory",
-        href: "/platform/schools",
-        icon: Shield,
-        badge: "Platform",
-      });
+      items.push(
+        {
+          label: "Schools Directory",
+          href: "/platform/schools",
+          icon: Shield,
+          badge: "Platform",
+        },
+        {
+          label: "Platform Admins",
+          href: "/platform/admins",
+          icon: Users,
+          badge: "Platform",
+        }
+      );
     }
 
     const role = activeMembership?.role;
