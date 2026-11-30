@@ -3,9 +3,15 @@ import uuid
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import SchoolAuthContext, require_school_role
+from app.api.deps import (
+    AuthContext,
+    SchoolAuthContext,
+    get_current_auth,
+    require_school_role,
+)
+from app.core.errors import AppError
 from app.db.session import get_db
-from app.repositories import academic_repo
+from app.repositories import academic_repo, membership_repo
 from app.schemas.academic import (
     AcademicYearCreateRequest,
     AcademicYearResponse,
@@ -20,6 +26,7 @@ from app.schemas.academic import (
     EnrollmentTransferRequest,
     EnrollmentTransferResponse,
     EnrollmentWithdrawRequest,
+    OfferingStudentSummary,
     OfferingTeacherAssignRequest,
     OfferingTeacherSummary,
     SubjectCreateRequest,
@@ -45,6 +52,7 @@ from app.schemas.pagination import (
 from app.services import academic as academic_service
 
 router = APIRouter(prefix="/schools/{school_id}", tags=["academic"])
+teacher_academic_router = APIRouter(tags=["academic-teacher"])
 
 require_school_admin = require_school_role({"school_admin"})
 
@@ -92,6 +100,11 @@ def _to_offering_response(offering, teacher_ids: list[uuid.UUID]) -> SubjectOffe
         school_id=offering.school_id,
         class_group_id=offering.class_group_id,
         class_group_name=offering.class_group.name if offering.class_group else None,
+        year_level_name=(
+            offering.class_group.year_level.name
+            if offering.class_group and offering.class_group.year_level
+            else None
+        ),
         subject_id=offering.subject_id,
         subject_code=offering.subject.code if offering.subject else None,
         subject_name=offering.subject.name if offering.subject else None,
@@ -770,3 +783,118 @@ def withdraw_enrollment_endpoint(
         actor_user_id=school_auth.user.id,
     )
     return _to_enrollment_response(enrollment)
+
+
+# --- Teacher Portal: Assigned Offerings & Offering Student Roster ---
+@teacher_academic_router.get(
+    "/teacher/offerings",
+    response_model=PaginatedResponse[SubjectOfferingResponse],
+    summary="List subject offerings assigned to the authenticated teacher",
+)
+def list_teacher_offerings_endpoint(
+    offering_status: str | None = Query(default=None, alias="status"),
+    q: str | None = Query(default=None, max_length=100),
+    pagination: PaginationParams = Depends(get_pagination_params),
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> PaginatedResponse[SubjectOfferingResponse]:
+    memberships = membership_repo.list_user_memberships(db, user_id=auth.user.id)
+    teacher_membership = next(
+        (m for m in memberships if m.role == "teacher" and m.status == "active"),
+        None,
+    )
+    if teacher_membership is None:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Active teacher membership required.",
+        )
+
+    offerings, total = academic_repo.list_teacher_subject_offerings(
+        db,
+        school_id=teacher_membership.school_id,
+        teacher_user_id=auth.user.id,
+        status=offering_status,
+        q=q,
+        offset=pagination.offset,
+        limit=pagination.page_size,
+    )
+    items = [
+        _to_offering_response(
+            offering,
+            academic_repo.list_offering_teacher_ids(
+                db,
+                school_id=teacher_membership.school_id,
+                subject_offering_id=offering.id,
+            ),
+        )
+        for offering in offerings
+    ]
+    return build_paginated_response(items, total=total, pagination=pagination)
+
+
+@teacher_academic_router.get(
+    "/offerings/{offering_id}/students",
+    response_model=PaginatedResponse[OfferingStudentSummary],
+    summary="List active enrolled students for an offering (Assigned Teacher or School Admin)",
+)
+def list_offering_students_endpoint(
+    offering_id: uuid.UUID,
+    q: str | None = Query(default=None, max_length=100),
+    pagination: PaginationParams = Depends(get_pagination_params),
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> PaginatedResponse[OfferingStudentSummary]:
+    offering = academic_repo.get_subject_offering_by_id(db, offering_id=offering_id)
+    if offering is None:
+        raise AppError(404, "SUBJECT_OFFERING_NOT_FOUND", "Subject offering not found.")
+
+    membership = membership_repo.get_user_membership_in_school(
+        db, user_id=auth.user.id, school_id=offering.school_id
+    )
+    if membership is None or membership.status != "active":
+        raise AppError(403, "FORBIDDEN", "Not authorized for this subject offering.")
+
+    is_admin = membership.role == "school_admin"
+    is_assigned_teacher = (
+        membership.role == "teacher"
+        and academic_repo.get_offering_teacher(
+            db,
+            school_id=offering.school_id,
+            subject_offering_id=offering.id,
+            teacher_user_id=auth.user.id,
+        )
+        is not None
+    )
+    if not (is_admin or is_assigned_teacher):
+        raise AppError(
+            403,
+            "FORBIDDEN",
+            "Only assigned teachers or school administrators can view this roster.",
+        )
+
+    enrollments, total = academic_repo.list_offering_enrolled_students(
+        db,
+        school_id=offering.school_id,
+        class_group_id=offering.class_group_id,
+        subject_offering_id=offering.id,
+        q=q,
+        offset=pagination.offset,
+        limit=pagination.page_size,
+    )
+    seen_students: set[uuid.UUID] = set()
+    items: list[OfferingStudentSummary] = []
+    for enr in enrollments:
+        if enr.student is None or enr.student_user_id in seen_students:
+            continue
+        seen_students.add(enr.student_user_id)
+        items.append(
+            OfferingStudentSummary(
+                user_id=enr.student_user_id,
+                full_name=enr.student.full_name,
+                email=enr.student.email,
+                enrollment_id=enr.id,
+                effective_from=enr.effective_from,
+            )
+        )
+    return build_paginated_response(items, total=total, pagination=pagination)

@@ -129,6 +129,8 @@ All endpoints below require an active **`school_admin`** membership in `{school_
 | `POST` / `GET` / `PATCH` / `DELETE` | `/api/v1/schools/{school_id}/subjects` (`/{subject_id}`) | Create, list, update (`code`, `name`), and safe-delete unused subjects (unique uppercase `code` per school). |
 | `POST` / `GET` / `PATCH` / `DELETE` | `/api/v1/schools/{school_id}/subject-offerings` (`/{offering_id}`) | Create, list (optional `?class_group_id=`), update (`active`/`archived`), and safe-delete unused subject offerings. |
 | `POST` / `DELETE` | `/api/v1/schools/{school_id}/subject-offerings/{offering_id}/teachers` (`/{teacher_user_id}`) | Assign or unassign an active school teacher on a subject offering (audited). |
+| `GET` | `/api/v1/teacher/offerings` | Authenticated Teacher: list only their assigned subject offerings (paginated, `?status=&q=`). |
+| `GET` | `/api/v1/offerings/{offering_id}/students` | Assigned Teacher or School Admin: list active enrolled students for an offering's class roster (paginated, `?q=`). |
 | `POST` / `GET` | `/api/v1/schools/{school_id}/enrollments` | Enroll an active school student into a class group (and optional subject offering); list enrollments with filters (`student_user_id`, `class_group_id`, `status`). |
 | `POST` | `/api/v1/schools/{school_id}/enrollments/{enrollment_id}/transfer` | Mark active enrollment `transferred` with `effective_to` and create a new `active` enrollment row (history preserved, audited). |
 | `POST` | `/api/v1/schools/{school_id}/enrollments/{enrollment_id}/withdraw` | Mark active enrollment `withdrawn` with `effective_to` (history preserved, audited). |

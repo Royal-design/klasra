@@ -9,6 +9,7 @@ import {
   Building2,
   CalendarCheck2,
   ClipboardList,
+  FileCheck2,
   HeartHandshake,
   KeyRound,
   LayoutDashboard,
@@ -89,6 +90,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           label: "Assignments & Grading",
           href: "/teacher/assignments",
           icon: ClipboardList,
+        },
+        {
+          label: "Quizzes & Exams",
+          href: "/teacher/assessments",
+          icon: FileCheck2,
         },
         {
           label: "Attendance",

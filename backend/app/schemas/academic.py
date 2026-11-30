@@ -219,6 +219,14 @@ class OfferingTeacherSummary(BaseModel):
     email: str
 
 
+class OfferingStudentSummary(BaseModel):
+    user_id: uuid.UUID
+    full_name: str
+    email: str
+    enrollment_id: uuid.UUID
+    effective_from: date
+
+
 class SubjectOfferingResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -226,6 +234,7 @@ class SubjectOfferingResponse(BaseModel):
     school_id: uuid.UUID
     class_group_id: uuid.UUID
     class_group_name: str | None = None
+    year_level_name: str | None = None
     subject_id: uuid.UUID
     subject_code: str | None = None
     subject_name: str | None = None

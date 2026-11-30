@@ -689,3 +689,106 @@ def test_class_group_per_level_uniqueness_and_bulk_create(
     assert bulk.status_code == 201, bulk.text
     assert len(bulk.json()["created"]) == 4
     assert bulk.json()["skipped_existing"] == 2
+
+
+def test_teacher_offerings_and_offering_students_roster_isolation(
+    env: tuple[TestClient, sessionmaker[Session], dict],
+) -> None:
+    client, _session_local, ctx = env
+    school_a = ctx["school_a"]
+    school_b = ctx["school_b"]
+
+    csrf_a = _login(client, "admin@alpha.example.com", "SchoolAdminPass123!")
+    year_id = client.post(
+        f"/api/v1/schools/{school_a}/academic-years",
+        headers={"X-CSRF-Token": csrf_a},
+        json={"name": "2026/2027", "start_date": "2026-09-01", "end_date": "2027-07-31"},
+    ).json()["id"]
+    level_id = client.post(
+        f"/api/v1/schools/{school_a}/year-levels",
+        headers={"X-CSRF-Token": csrf_a},
+        json={"name": "SS1", "display_order": 1},
+    ).json()["id"]
+    group_id = client.post(
+        f"/api/v1/schools/{school_a}/class-groups",
+        headers={"X-CSRF-Token": csrf_a},
+        json={"academic_year_id": year_id, "year_level_id": level_id, "name": "Science"},
+    ).json()["id"]
+    subj_id = client.post(
+        f"/api/v1/schools/{school_a}/subjects",
+        headers={"X-CSRF-Token": csrf_a},
+        json={"code": "PHY101", "name": "Physics"},
+    ).json()["id"]
+    t1_id = client.post(
+        f"/api/v1/schools/{school_a}/users",
+        headers={"X-CSRF-Token": csrf_a},
+        json={
+            "email": "phy.teacher@alpha.example.com",
+            "full_name": "Physics Teacher",
+            "password": "TeacherPassword123!",
+            "role": "teacher",
+        },
+    ).json()["user_id"]
+    client.post(
+        f"/api/v1/schools/{school_a}/users",
+        headers={"X-CSRF-Token": csrf_a},
+        json={
+            "email": "other.teacher@alpha.example.com",
+            "full_name": "Other Teacher",
+            "password": "TeacherPassword123!",
+            "role": "teacher",
+        },
+    )
+    student_id = client.post(
+        f"/api/v1/schools/{school_a}/users",
+        headers={"X-CSRF-Token": csrf_a},
+        json={
+            "email": "ada.student@alpha.example.com",
+            "full_name": "Ada Student",
+            "password": "StudentPassword123!",
+            "role": "student",
+        },
+    ).json()["user_id"]
+
+    offering_id = client.post(
+        f"/api/v1/schools/{school_a}/subject-offerings",
+        headers={"X-CSRF-Token": csrf_a},
+        json={
+            "class_group_id": group_id,
+            "subject_id": subj_id,
+            "teacher_user_ids": [t1_id],
+        },
+    ).json()["id"]
+
+    client.post(
+        f"/api/v1/schools/{school_a}/enrollments",
+        headers={"X-CSRF-Token": csrf_a},
+        json={
+            "student_user_id": student_id,
+            "class_group_id": group_id,
+            "effective_from": "2026-09-02",
+        },
+    )
+
+    # Assigned teacher sees their offering (with year_level_name) and enrolled student roster
+    _login(client, "phy.teacher@alpha.example.com", "TeacherPassword123!")
+    my_off = client.get("/api/v1/teacher/offerings")
+    assert my_off.status_code == 200
+    assert my_off.json()["meta"]["total"] == 1
+    assert my_off.json()["items"][0]["id"] == offering_id
+    assert my_off.json()["items"][0]["year_level_name"] == "SS1"
+
+    roster = client.get(f"/api/v1/offerings/{offering_id}/students")
+    assert roster.status_code == 200
+    assert roster.json()["meta"]["total"] == 1
+    assert roster.json()["items"][0]["user_id"] == student_id
+
+    # Unassigned teacher in same school cannot view this offering's roster (403)
+    _login(client, "other.teacher@alpha.example.com", "TeacherPassword123!")
+    assert client.get("/api/v1/teacher/offerings").json()["meta"]["total"] == 0
+    assert client.get(f"/api/v1/offerings/{offering_id}/students").status_code == 403
+
+    # School B Admin cannot view School A offering roster (403)
+    _login(client, "admin@beta.example.com", "SchoolAdminPass123!")
+    assert client.get(f"/api/v1/offerings/{offering_id}/students").status_code == 403
+    assert school_b != school_a

@@ -13,6 +13,7 @@ from app.models.academic import (
     Term,
     YearLevel,
 )
+from app.models.user import User
 from app.models.assessment import Assessment
 from app.models.assignment import Assignment
 from app.models.attendance import AttendanceRecord
@@ -333,6 +334,88 @@ def list_offering_teacher_ids(
             )
         ).all()
     )
+
+
+def get_subject_offering_by_id(
+    db: Session, *, offering_id: uuid.UUID
+) -> SubjectOffering | None:
+    return db.scalar(
+        select(SubjectOffering).where(SubjectOffering.id == offering_id)
+    )
+
+
+def list_teacher_subject_offerings(
+    db: Session,
+    *,
+    school_id: uuid.UUID,
+    teacher_user_id: uuid.UUID,
+    status: str | None = None,
+    q: str | None = None,
+    offset: int = 0,
+    limit: int = 20,
+) -> tuple[list[SubjectOffering], int]:
+    stmt = (
+        select(SubjectOffering)
+        .join(
+            OfferingTeacher,
+            OfferingTeacher.subject_offering_id == SubjectOffering.id,
+        )
+        .join(Subject, Subject.id == SubjectOffering.subject_id)
+        .join(ClassGroup, ClassGroup.id == SubjectOffering.class_group_id)
+        .where(
+            SubjectOffering.school_id == school_id,
+            OfferingTeacher.school_id == school_id,
+            OfferingTeacher.teacher_user_id == teacher_user_id,
+        )
+    )
+    if status is not None:
+        stmt = stmt.where(SubjectOffering.status == status)
+    if q and q.strip():
+        pattern = f"%{escape_like(q.strip())}%"
+        stmt = stmt.where(
+            or_(
+                Subject.name.ilike(pattern, escape="\\"),
+                Subject.code.ilike(pattern, escape="\\"),
+                ClassGroup.name.ilike(pattern, escape="\\"),
+            )
+        )
+    stmt = stmt.order_by(SubjectOffering.created_at.desc())
+    return count_and_paginate_scalars(db, stmt, offset=offset, limit=limit)
+
+
+def list_offering_enrolled_students(
+    db: Session,
+    *,
+    school_id: uuid.UUID,
+    class_group_id: uuid.UUID,
+    subject_offering_id: uuid.UUID,
+    q: str | None = None,
+    offset: int = 0,
+    limit: int = 50,
+) -> tuple[list[Enrollment], int]:
+    stmt = (
+        select(Enrollment)
+        .join(User, User.id == Enrollment.student_user_id)
+        .where(
+            Enrollment.school_id == school_id,
+            Enrollment.class_group_id == class_group_id,
+            Enrollment.status == "active",
+            or_(
+                Enrollment.subject_offering_id.is_(None),
+                Enrollment.subject_offering_id == subject_offering_id,
+            ),
+        )
+    )
+    if q and q.strip():
+        pattern = f"%{escape_like(q.strip())}%"
+        stmt = stmt.where(
+            or_(
+                User.full_name.ilike(pattern, escape="\\"),
+                User.email.ilike(pattern, escape="\\"),
+            )
+        )
+    stmt = stmt.order_by(User.full_name.asc())
+    return count_and_paginate_scalars(db, stmt, offset=offset, limit=limit)
 
 
 # --- Enrollments ---

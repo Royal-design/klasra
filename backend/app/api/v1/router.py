@@ -1,6 +1,9 @@
 from fastapi import APIRouter
 
-from app.api.v1.academic import router as academic_router
+from app.api.v1.academic import (
+    router as academic_router,
+    teacher_academic_router,
+)
 from app.api.v1.assessments import router as assessments_router
 from app.api.v1.assignments import router as assignments_router
 from app.api.v1.attendance import router as attendance_router
@@ -21,6 +24,7 @@ api_router.include_router(auth_router)
 api_router.include_router(schools_router)
 api_router.include_router(memberships_router)
 api_router.include_router(academic_router)
+api_router.include_router(teacher_academic_router)
 api_router.include_router(imports_router)
 api_router.include_router(registrations_router)
 api_router.include_router(staff_invites_router)

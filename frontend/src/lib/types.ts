@@ -130,6 +130,7 @@ export interface SubjectOffering {
   school_id: string;
   class_group_id: string;
   class_group_name: string | null;
+  year_level_name: string | null;
   subject_id: string;
   subject_code: string | null;
   subject_name: string | null;
@@ -138,6 +139,14 @@ export interface SubjectOffering {
   status: string;
   teacher_user_ids: string[];
   teachers: OfferingTeacherSummary[];
+}
+
+export interface OfferingStudent {
+  user_id: string;
+  full_name: string;
+  email: string;
+  enrollment_id: string;
+  effective_from: string;
 }
 
 export interface Enrollment {
@@ -232,3 +241,212 @@ export interface ImportCommitResponse {
   created_memberships: number;
   created_enrollments: number;
 }
+
+/* --- Phase 4 & 5: Lessons, Assignments, Grades, Attendance & Assessments --- */
+
+export interface StoredFileSummary {
+  id: string;
+  original_filename: string;
+  content_type: string;
+  size_bytes: number;
+  created_at: string;
+}
+
+export interface Lesson {
+  id: string;
+  school_id: string;
+  subject_offering_id: string;
+  created_by_user_id: string | null;
+  author_full_name: string | null;
+  title: string;
+  content: string;
+  video_url: string | null;
+  status: "draft" | "published" | string;
+  published_at: string | null;
+  attachments: StoredFileSummary[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PresignUploadResponse {
+  upload_url: string;
+  storage_key: string;
+  original_filename: string;
+  content_type: string;
+  expires_in_seconds: number;
+}
+
+export interface DownloadUrlResponse {
+  file_id: string;
+  url: string;
+  expires_in_seconds: number;
+  content_type: string;
+  original_filename: string;
+  mode: "presigned" | "proxy";
+}
+
+export interface Assignment {
+  id: string;
+  school_id: string;
+  subject_offering_id: string;
+  created_by_user_id: string | null;
+  author_full_name: string | null;
+  title: string;
+  instructions: string;
+  due_at: string | null;
+  max_score: number;
+  allow_late_submissions: boolean;
+  allow_resubmissions: boolean;
+  status: "draft" | "published" | string;
+  published_at: string | null;
+  attachments: StoredFileSummary[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Submission {
+  id: string;
+  school_id: string;
+  assignment_id: string;
+  student_user_id: string;
+  student_full_name: string | null;
+  student_email: string | null;
+  version_number: number;
+  is_latest: boolean;
+  text_content: string | null;
+  is_late: boolean;
+  submitted_at: string;
+  attachments: StoredFileSummary[];
+  created_at: string;
+}
+
+export interface Grade {
+  id: string;
+  school_id: string;
+  school_name: string | null;
+  submission_id: string;
+  assignment_id: string;
+  assignment_title: string | null;
+  subject_name: string | null;
+  subject_code: string | null;
+  class_group_name: string | null;
+  student_user_id: string;
+  student_full_name: string | null;
+  graded_by_user_id: string | null;
+  graded_by_full_name: string | null;
+  score: number;
+  max_score: number;
+  letter_grade: string | null;
+  feedback: string | null;
+  is_published: boolean;
+  published_at: string | null;
+  graded_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type AttendanceStatus = "present" | "absent" | "late" | "excused";
+
+export interface AttendanceRecord {
+  id: string;
+  school_id: string;
+  school_name: string | null;
+  subject_offering_id: string;
+  subject_name: string | null;
+  subject_code: string | null;
+  class_group_name: string | null;
+  student_user_id: string;
+  student_full_name: string | null;
+  attendance_date: string;
+  status: AttendanceStatus | string;
+  notes: string | null;
+  recorded_by_user_id: string | null;
+  recorded_by_full_name: string | null;
+  updated_by_user_id: string | null;
+  updated_by_full_name: string | null;
+  recorded_at: string;
+  updated_at: string;
+}
+
+export type AssessmentType = "quiz" | "test" | "exam";
+export type AssessmentStatus = "draft" | "published" | "closed";
+export type QuestionType =
+  | "single_choice"
+  | "true_false"
+  | "multi_select"
+  | "short_answer";
+
+export interface AssessmentQuestion {
+  id: string;
+  question_type: QuestionType | string;
+  prompt: string;
+  options: Array<{ key: string; label: string }> | null;
+  correct_answers: string[] | null;
+  points: number;
+  display_order: number;
+}
+
+export interface Assessment {
+  id: string;
+  school_id: string;
+  subject_offering_id: string;
+  created_by_user_id: string | null;
+  author_full_name: string | null;
+  title: string;
+  instructions: string | null;
+  assessment_type: AssessmentType | string;
+  status: AssessmentStatus | string;
+  available_from: string | null;
+  available_until: string | null;
+  time_limit_minutes: number | null;
+  max_attempts: number;
+  shuffle_questions: boolean;
+  shuffle_options: boolean;
+  show_results_immediately: boolean;
+  total_points: number;
+  question_count: number;
+  questions: AssessmentQuestion[];
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssessmentAnswer {
+  id: string;
+  question_id: string;
+  selected_options: string[] | null;
+  text_answer: string | null;
+  is_correct: boolean | null;
+  points_awarded: number;
+  feedback: string | null;
+}
+
+export interface AssessmentAttempt {
+  id: string;
+  school_id: string;
+  school_name: string | null;
+  assessment_id: string;
+  assessment_title: string | null;
+  assessment_type: string | null;
+  subject_name: string | null;
+  subject_code: string | null;
+  student_user_id: string;
+  student_full_name: string | null;
+  attempt_number: number;
+  status: string;
+  started_at: string;
+  deadline_at: string | null;
+  submitted_at: string | null;
+  auto_score: number | NoneToNull;
+  manual_score: number | null;
+  total_score: number | null;
+  max_score: number;
+  teacher_feedback: string | null;
+  is_published: boolean;
+  published_at: string | null;
+  answers: AssessmentAnswer[];
+  created_at: string;
+  updated_at: string;
+}
+
+type NoneToNull = null;
