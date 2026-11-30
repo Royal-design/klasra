@@ -252,10 +252,23 @@ export interface StoredFileSummary {
   created_at: string;
 }
 
+export interface CourseModule {
+  id: string;
+  school_id: string;
+  subject_offering_id: string;
+  title: string;
+  description: string | null;
+  display_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Lesson {
   id: string;
   school_id: string;
   subject_offering_id: string;
+  module_id: string | null;
+  module_title: string | null;
   created_by_user_id: string | null;
   author_full_name: string | null;
   title: string;

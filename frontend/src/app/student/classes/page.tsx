@@ -36,6 +36,7 @@ import type {
   Assessment,
   AssessmentAttempt,
   Assignment,
+  CourseModule,
   Lesson,
   PaginatedResponse,
   SubjectOffering,
@@ -94,6 +95,13 @@ export default function StudentClassesPage() {
   const activeOffering =
     offerings.find((o) => o.id === selectedOfferingId) || null;
 
+  const modulesQuery = useQuery<PaginatedResponse<CourseModule>>({
+    queryKey: ["student", "offering", selectedOfferingId, "modules"],
+    queryFn: () =>
+      apiRequest(`/offerings/${selectedOfferingId}/modules?page_size=100`),
+    enabled: Boolean(isStudent && selectedOfferingId),
+  });
+
   const lessonsQuery = useQuery<PaginatedResponse<Lesson>>({
     queryKey: ["student", "offering", selectedOfferingId, "lessons"],
     queryFn: () =>
@@ -124,10 +132,30 @@ export default function StudentClassesPage() {
     enabled: Boolean(submittingAssignment),
   });
 
+  const modules = modulesQuery.data?.items || [];
   const lessons = lessonsQuery.data?.items || [];
   const assignments = assignmentsQuery.data?.items || [];
   const assessments = assessmentsQuery.data?.items || [];
   const mySubmissions = mySubmissionsQuery.data?.items || [];
+
+  const groupedLessons = React.useMemo(() => {
+    const sections: Array<{ id: string; title: string; items: Lesson[] }> = [];
+    for (const mod of modules) {
+      const items = lessons.filter((l) => l.module_id === mod.id);
+      if (items.length > 0) sections.push({ id: mod.id, title: mod.title, items });
+    }
+    const ungrouped = lessons.filter(
+      (l) => !l.module_id || !modules.some((m) => m.id === l.module_id)
+    );
+    if (ungrouped.length > 0) {
+      sections.push({
+        id: "general",
+        title: modules.length > 0 ? "General Lessons" : "Lessons",
+        items: ungrouped,
+      });
+    }
+    return sections;
+  }, [modules, lessons]);
 
   // Countdown timer for active timed attempt
   React.useEffect(() => {
@@ -364,7 +392,7 @@ export default function StudentClassesPage() {
 
                   {/* 1. Lessons */}
                   {activeTab === "lessons" && (
-                    <div className="space-y-4">
+                    <div className="space-y-6">
                       {lessons.length === 0 ? (
                         <EmptyState
                           icon={BookOpen}
@@ -372,38 +400,47 @@ export default function StudentClassesPage() {
                           description="Your teacher hasn't published any lessons for this subject yet."
                         />
                       ) : (
-                        lessons.map((lesson) => (
-                          <Card key={lesson.id}>
-                            <CardHeader>
-                              <CardTitle className="text-base">
-                                {lesson.title}
-                              </CardTitle>
-                              <p className="text-xs text-muted-foreground">
-                                By {lesson.author_full_name || "Teacher"} ·{" "}
-                                {lesson.published_at
-                                  ? new Date(lesson.published_at).toLocaleDateString()
-                                  : ""}
+                        groupedLessons.map((section) => (
+                          <div key={section.id} className="space-y-3">
+                            {modules.length > 0 && (
+                              <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                                {section.title}
                               </p>
-                            </CardHeader>
-                            <CardContent className="space-y-4">
-                              <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
-                                {lesson.content}
-                              </p>
-                              {lesson.video_url && (
-                                <div className="space-y-1.5">
-                                  <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                                    <Film className="h-3.5 w-3.5 text-primary" />
-                                    Lesson Video
+                            )}
+                            {section.items.map((lesson) => (
+                              <Card key={lesson.id}>
+                                <CardHeader>
+                                  <CardTitle className="text-base">
+                                    {lesson.title}
+                                  </CardTitle>
+                                  <p className="text-xs text-muted-foreground">
+                                    By {lesson.author_full_name || "Teacher"} ·{" "}
+                                    {lesson.published_at
+                                      ? new Date(lesson.published_at).toLocaleDateString()
+                                      : ""}
                                   </p>
-                                  <VideoEmbed
-                                    url={lesson.video_url}
-                                    title={lesson.title}
-                                  />
-                                </div>
-                              )}
-                              <FileAttachmentList files={lesson.attachments} />
-                            </CardContent>
-                          </Card>
+                                </CardHeader>
+                                <CardContent className="space-y-4">
+                                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
+                                    {lesson.content}
+                                  </p>
+                                  {lesson.video_url && (
+                                    <div className="space-y-1.5">
+                                      <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                                        <Film className="h-3.5 w-3.5 text-primary" />
+                                        Lesson Video
+                                      </p>
+                                      <VideoEmbed
+                                        url={lesson.video_url}
+                                        title={lesson.title}
+                                      />
+                                    </div>
+                                  )}
+                                  <FileAttachmentList files={lesson.attachments} />
+                                </CardContent>
+                              </Card>
+                            ))}
+                          </div>
                         ))
                       )}
                     </div>

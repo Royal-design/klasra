@@ -4,16 +4,22 @@ import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowDown,
+  ArrowUp,
   BookOpen,
   CalendarCheck2,
   ClipboardList,
+  Copy,
   Eye,
   EyeOff,
   FileCheck2,
   Film,
+  FolderKanban,
+  GripVertical,
   Loader2,
   Pencil,
   Plus,
+  Trash2,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -38,6 +44,7 @@ import { CardListSkeleton, GridCardsSkeleton } from "@/components/ui/skeleton";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import type {
+  CourseModule,
   Lesson,
   OfferingStudent,
   PaginatedResponse,
@@ -60,10 +67,17 @@ export default function TeacherOfferingsPage() {
   const [selectedOfferingId, setSelectedOfferingId] = React.useState<string>("");
   const [statusFilter, setStatusFilter] = React.useState<string>("");
 
+  // Module manager state
+  const [newModuleTitle, setNewModuleTitle] = React.useState("");
+  const [orderedModules, setOrderedModules] = React.useState<CourseModule[]>([]);
+  const [draggedModId, setDraggedModId] = React.useState<string | null>(null);
+  const [dragOverModId, setDragOverModId] = React.useState<string | null>(null);
+
   // New lesson form
   const [title, setTitle] = React.useState("");
   const [content, setContent] = React.useState("");
   const [videoUrl, setVideoUrl] = React.useState("");
+  const [lessonModuleId, setLessonModuleId] = React.useState("");
   const [lessonStatus, setLessonStatus] = React.useState<"published" | "draft">(
     "published"
   );
@@ -73,9 +87,14 @@ export default function TeacherOfferingsPage() {
   const [editTitle, setEditTitle] = React.useState("");
   const [editContent, setEditContent] = React.useState("");
   const [editVideoUrl, setEditVideoUrl] = React.useState("");
+  const [editModuleId, setEditModuleId] = React.useState("");
   const [editStatus, setEditStatus] = React.useState<"published" | "draft">(
     "published"
   );
+
+  // Copy lesson to another class arm dialog
+  const [copyLesson, setCopyLesson] = React.useState<Lesson | null>(null);
+  const [copyTargetIds, setCopyTargetIds] = React.useState<string[]>([]);
 
   const offeringsQuery = useQuery<PaginatedResponse<SubjectOffering>>({
     queryKey: ["teacher", "offerings"],
@@ -92,6 +111,14 @@ export default function TeacherOfferingsPage() {
   }, [offerings, selectedOfferingId]);
 
   const activeOffering = offerings.find((o) => o.id === selectedOfferingId) || null;
+  const otherOfferings = offerings.filter((o) => o.id !== selectedOfferingId);
+
+  const modulesQuery = useQuery<PaginatedResponse<CourseModule>>({
+    queryKey: ["offering", selectedOfferingId, "modules"],
+    queryFn: () =>
+      apiRequest(`/offerings/${selectedOfferingId}/modules?page_size=100`),
+    enabled: Boolean(isTeacher && selectedOfferingId),
+  });
 
   const lessonsQuery = useQuery<PaginatedResponse<Lesson>>({
     queryKey: ["offering", selectedOfferingId, "lessons", statusFilter],
@@ -110,14 +137,84 @@ export default function TeacherOfferingsPage() {
     enabled: Boolean(isTeacher && selectedOfferingId),
   });
 
+  const modules = modulesQuery.data?.items || [];
   const lessons = lessonsQuery.data?.items || [];
   const rosterCount = rosterQuery.data?.meta.total ?? 0;
+
+  React.useEffect(() => {
+    setOrderedModules(modules);
+  }, [modules]);
 
   const invalidateLessons = () => {
     queryClient.invalidateQueries({
       queryKey: ["offering", selectedOfferingId, "lessons"],
     });
   };
+  const invalidateModules = () => {
+    queryClient.invalidateQueries({
+      queryKey: ["offering", selectedOfferingId, "modules"],
+    });
+  };
+
+  const createModuleMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<CourseModule>(`/offerings/${selectedOfferingId}/modules`, {
+        method: "POST",
+        body: JSON.stringify({
+          title: newModuleTitle.trim(),
+          display_order: orderedModules.length + 1,
+        }),
+      }),
+    onSuccess: () => {
+      toast.success("Module added.");
+      setNewModuleTitle("");
+      invalidateModules();
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof ApiClientError ? err.message : "Could not add module."
+      );
+    },
+  });
+
+  const reorderModulesMutation = useMutation({
+    mutationFn: (orderedIds: string[]) =>
+      apiRequest<CourseModule[]>(
+        `/offerings/${selectedOfferingId}/modules/reorder`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ ordered_ids: orderedIds }),
+        }
+      ),
+    onSuccess: (updated) => {
+      setOrderedModules(updated);
+      toast.success("Module order saved.");
+      invalidateModules();
+    },
+    onError: (err) => {
+      setOrderedModules(modules);
+      toast.error(
+        err instanceof ApiClientError ? err.message : "Could not reorder modules."
+      );
+    },
+  });
+
+  const deleteModuleMutation = useMutation({
+    mutationFn: (moduleId: string) =>
+      apiRequest(`/offerings/${selectedOfferingId}/modules/${moduleId}`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      toast.success("Module removed (lessons moved to General).");
+      invalidateModules();
+      invalidateLessons();
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof ApiClientError ? err.message : "Could not delete module."
+      );
+    },
+  });
 
   const createLessonMutation = useMutation({
     mutationFn: () =>
@@ -127,6 +224,7 @@ export default function TeacherOfferingsPage() {
           title: title.trim(),
           content: content.trim(),
           video_url: videoUrl.trim() || null,
+          module_id: lessonModuleId || null,
           status: lessonStatus,
         }),
       }),
@@ -168,13 +266,83 @@ export default function TeacherOfferingsPage() {
     },
   });
 
+  const copyLessonMutation = useMutation({
+    mutationFn: () => {
+      if (!copyLesson) throw new Error("No lesson selected");
+      return apiRequest<{ copied_count: number }>(
+        `/offerings/${selectedOfferingId}/lessons/${copyLesson.id}/copy`,
+        {
+          method: "POST",
+          body: JSON.stringify({ target_offering_ids: copyTargetIds }),
+        }
+      );
+    },
+    onSuccess: (res) => {
+      toast.success(
+        `Copied lesson to ${res.copied_count} other class arm${res.copied_count === 1 ? "" : "s"}.`
+      );
+      setCopyLesson(null);
+      setCopyTargetIds([]);
+      queryClient.invalidateQueries({ queryKey: ["offering"] });
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof ApiClientError ? err.message : "Could not copy lesson."
+      );
+    },
+  });
+
+  const moveModule = (fromIdx: number, toIdx: number) => {
+    if (
+      fromIdx === toIdx ||
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      toIdx >= orderedModules.length
+    ) {
+      return;
+    }
+    const next = [...orderedModules];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    setOrderedModules(next);
+    reorderModulesMutation.mutate(next.map((m) => m.id));
+  };
+
   const openEditLesson = (lesson: Lesson) => {
     setEditingLesson(lesson);
     setEditTitle(lesson.title);
     setEditContent(lesson.content);
     setEditVideoUrl(lesson.video_url || "");
+    setEditModuleId(lesson.module_id || "");
     setEditStatus(lesson.status === "draft" ? "draft" : "published");
   };
+
+  // Group lessons by ordered modules + General
+  const groupedLessons = React.useMemo(() => {
+    const sections: Array<{
+      id: string;
+      title: string;
+      items: Lesson[];
+    }> = [];
+
+    for (const mod of orderedModules) {
+      const items = lessons.filter((l) => l.module_id === mod.id);
+      if (items.length > 0) {
+        sections.push({ id: mod.id, title: mod.title, items });
+      }
+    }
+    const ungrouped = lessons.filter(
+      (l) => !l.module_id || !orderedModules.some((m) => m.id === l.module_id)
+    );
+    if (ungrouped.length > 0) {
+      sections.push({
+        id: "general",
+        title: orderedModules.length > 0 ? "General / Standalone Lessons" : "All Lessons",
+        items: ungrouped,
+      });
+    }
+    return sections;
+  }, [orderedModules, lessons]);
 
   return (
     <PortalShell>
@@ -192,11 +360,11 @@ export default function TeacherOfferingsPage() {
                 Teacher Workspace
               </p>
               <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-foreground">
-                My Offerings &amp; Lessons
+                My Offerings, Modules &amp; Lessons
               </h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                Publish lesson notes, embed YouTube/Vimeo/Loom videos, and upload PDFs,
-                slides, or 50 MB lesson videos.
+                Organize lessons into weekly/topic modules, upload 50 MB videos &amp;
+                PDFs, and copy lessons across class arms.
               </p>
             </div>
             {activeOffering && (
@@ -223,7 +391,6 @@ export default function TeacherOfferingsPage() {
             )}
           </div>
 
-          {/* Offering Switcher Cards */}
           {offeringsQuery.isLoading ? (
             <GridCardsSkeleton cards={3} />
           ) : offerings.length === 0 ? (
@@ -272,100 +439,232 @@ export default function TeacherOfferingsPage() {
 
               {activeOffering && (
                 <div className="grid gap-6 lg:grid-cols-12">
-                  {/* Create Lesson Form */}
-                  <Card className="lg:col-span-5">
-                    <CardHeader>
-                      <CardTitle className="text-base">Publish New Lesson</CardTitle>
-                      <p className="text-xs text-muted-foreground">
-                        {formatOfferingTitle(activeOffering)} ·{" "}
-                        <span className="inline-flex items-center gap-1">
-                          <Users className="h-3 w-3" /> {rosterCount} enrolled
-                        </span>
-                      </p>
-                    </CardHeader>
-                    <CardContent>
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (title.trim().length < 2) {
-                            toast.error("Lesson title must be at least 2 characters.");
-                            return;
-                          }
-                          if (!content.trim()) {
-                            toast.error("Lesson content is required.");
-                            return;
-                          }
-                          createLessonMutation.mutate();
-                        }}
-                        className="space-y-4"
-                      >
-                        <div className="space-y-1.5">
-                          <Label htmlFor="lesson-title">Lesson title</Label>
-                          <Input
-                            id="lesson-title"
-                            required
-                            placeholder="e.g. Week 1: Laws of Motion"
-                            value={title}
-                            onChange={(e) => setTitle(e.target.value)}
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label htmlFor="lesson-content">Lesson notes</Label>
-                          <textarea
-                            id="lesson-content"
-                            required
-                            rows={6}
-                            placeholder="Write lesson explanation, key formulas, reading objectives..."
-                            value={content}
-                            onChange={(e) => setContent(e.target.value)}
-                            className="w-full rounded-xl border border-input bg-card px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label htmlFor="lesson-video">
-                            Video link (optional — YouTube, Vimeo, or Loom)
-                          </Label>
-                          <Input
-                            id="lesson-video"
-                            type="url"
-                            placeholder="https://www.youtube.com/watch?v=..."
-                            value={videoUrl}
-                            onChange={(e) => setVideoUrl(e.target.value)}
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label htmlFor="lesson-status">Visibility</Label>
-                          <SelectField
-                            id="lesson-status"
-                            value={lessonStatus}
-                            onChange={(e) =>
-                              setLessonStatus(
-                                e.target.value === "draft" ? "draft" : "published"
-                              )
+                  {/* Left column: Modules Manager + Publish Lesson */}
+                  <div className="space-y-6 lg:col-span-5">
+                    {/* Modules Manager */}
+                    <Card>
+                      <CardHeader className="pb-3">
+                        <CardTitle className="flex items-center gap-2 text-base">
+                          <FolderKanban className="h-4 w-4 text-primary" />
+                          Modules / Weeks ({orderedModules.length})
+                        </CardTitle>
+                        <p className="text-xs text-muted-foreground">
+                          Group lessons by week or topic. Drag to reorder.
+                        </p>
+                      </CardHeader>
+                      <CardContent className="space-y-3">
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (newModuleTitle.trim().length < 2) {
+                              toast.error("Module title must be at least 2 characters.");
+                              return;
                             }
-                          >
-                            <option value="published">
-                              Published (visible to enrolled students)
-                            </option>
-                            <option value="draft">Draft (only visible to you)</option>
-                          </SelectField>
-                        </div>
-                        <Button
-                          type="submit"
-                          disabled={createLessonMutation.isPending}
+                            createModuleMutation.mutate();
+                          }}
+                          className="flex gap-2"
                         >
-                          {createLessonMutation.isPending ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
+                          <Input
+                            placeholder="e.g. Week 1: Motion & Kinematics"
+                            value={newModuleTitle}
+                            onChange={(e) => setNewModuleTitle(e.target.value)}
+                          />
+                          <Button
+                            type="submit"
+                            size="sm"
+                            disabled={createModuleMutation.isPending}
+                          >
                             <Plus className="h-4 w-4" />
-                          )}
-                          Create Lesson
-                        </Button>
-                      </form>
-                    </CardContent>
-                  </Card>
+                          </Button>
+                        </form>
 
-                  {/* Lessons Feed */}
+                        {orderedModules.length > 0 && (
+                          <div className="space-y-1.5">
+                            {orderedModules.map((mod, idx) => (
+                              <div
+                                key={mod.id}
+                                draggable={!reorderModulesMutation.isPending}
+                                onDragStart={() => setDraggedModId(mod.id)}
+                                onDragOver={(e) => {
+                                  e.preventDefault();
+                                  setDragOverModId(mod.id);
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  if (draggedModId && draggedModId !== mod.id) {
+                                    const from = orderedModules.findIndex(
+                                      (m) => m.id === draggedModId
+                                    );
+                                    moveModule(from, idx);
+                                  }
+                                  setDraggedModId(null);
+                                  setDragOverModId(null);
+                                }}
+                                onDragEnd={() => {
+                                  setDraggedModId(null);
+                                  setDragOverModId(null);
+                                }}
+                                className={cn(
+                                  "flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/35 px-2.5 py-2 text-xs",
+                                  dragOverModId === mod.id &&
+                                    draggedModId !== mod.id &&
+                                    "border-primary ring-2 ring-primary/25"
+                                )}
+                              >
+                                <div className="flex min-w-0 items-center gap-2">
+                                  <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-muted-foreground" />
+                                  <span className="truncate font-semibold text-foreground">
+                                    {mod.title}
+                                  </span>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-0.5">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7"
+                                    disabled={idx === 0}
+                                    onClick={() => moveModule(idx, idx - 1)}
+                                  >
+                                    <ArrowUp className="h-3 w-3" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7"
+                                    disabled={idx === orderedModules.length - 1}
+                                    onClick={() => moveModule(idx, idx + 1)}
+                                  >
+                                    <ArrowDown className="h-3 w-3" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                                    onClick={() => deleteModuleMutation.mutate(mod.id)}
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </Button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+
+                    {/* Create Lesson Form */}
+                    <Card>
+                      <CardHeader>
+                        <CardTitle className="text-base">Publish New Lesson</CardTitle>
+                        <p className="text-xs text-muted-foreground">
+                          {formatOfferingTitle(activeOffering)} ·{" "}
+                          <span className="inline-flex items-center gap-1">
+                            <Users className="h-3 w-3" /> {rosterCount} enrolled
+                          </span>
+                        </p>
+                      </CardHeader>
+                      <CardContent>
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (title.trim().length < 2) {
+                              toast.error("Lesson title must be at least 2 characters.");
+                              return;
+                            }
+                            if (!content.trim()) {
+                              toast.error("Lesson content is required.");
+                              return;
+                            }
+                            createLessonMutation.mutate();
+                          }}
+                          className="space-y-4"
+                        >
+                          <div className="space-y-1.5">
+                            <Label htmlFor="lesson-mod">Module / Week (optional)</Label>
+                            <SelectField
+                              id="lesson-mod"
+                              value={lessonModuleId}
+                              onChange={(e) => setLessonModuleId(e.target.value)}
+                            >
+                              <option value="">General / No module</option>
+                              {orderedModules.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.title}
+                                </option>
+                              ))}
+                            </SelectField>
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label htmlFor="lesson-title">Lesson title</Label>
+                            <Input
+                              id="lesson-title"
+                              required
+                              placeholder="e.g. Speed, Velocity & Acceleration"
+                              value={title}
+                              onChange={(e) => setTitle(e.target.value)}
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label htmlFor="lesson-content">Lesson notes</Label>
+                            <textarea
+                              id="lesson-content"
+                              required
+                              rows={5}
+                              placeholder="Write lesson explanation, key formulas, reading objectives..."
+                              value={content}
+                              onChange={(e) => setContent(e.target.value)}
+                              className="w-full rounded-xl border border-input bg-card px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label htmlFor="lesson-video">
+                              Video link (optional — YouTube, Vimeo, or Loom)
+                            </Label>
+                            <Input
+                              id="lesson-video"
+                              type="url"
+                              placeholder="https://www.youtube.com/watch?v=..."
+                              value={videoUrl}
+                              onChange={(e) => setVideoUrl(e.target.value)}
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label htmlFor="lesson-status">Visibility</Label>
+                            <SelectField
+                              id="lesson-status"
+                              value={lessonStatus}
+                              onChange={(e) =>
+                                setLessonStatus(
+                                  e.target.value === "draft" ? "draft" : "published"
+                                )
+                              }
+                            >
+                              <option value="published">
+                                Published (visible to enrolled students)
+                              </option>
+                              <option value="draft">Draft (only visible to you)</option>
+                            </SelectField>
+                          </div>
+                          <Button
+                            type="submit"
+                            disabled={createLessonMutation.isPending}
+                          >
+                            {createLessonMutation.isPending ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Plus className="h-4 w-4" />
+                            )}
+                            Create Lesson
+                          </Button>
+                        </form>
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  {/* Right column: Grouped Lessons Feed */}
                   <Card className="lg:col-span-7">
                     <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
                       <CardTitle className="text-base">
@@ -382,7 +681,7 @@ export default function TeacherOfferingsPage() {
                         <option value="draft">Drafts</option>
                       </SelectField>
                     </CardHeader>
-                    <CardContent className="space-y-4">
+                    <CardContent className="space-y-6">
                       {lessonsQuery.isLoading ? (
                         <CardListSkeleton rows={2} />
                       ) : lessons.length === 0 ? (
@@ -392,98 +691,126 @@ export default function TeacherOfferingsPage() {
                           description="Create your first lesson on the left to share notes, videos, and study materials."
                         />
                       ) : (
-                        lessons.map((lesson) => (
-                          <div
-                            key={lesson.id}
-                            className="space-y-3 rounded-2xl border border-border bg-muted/35 p-4"
-                          >
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2">
-                                  <p className="text-sm font-bold text-foreground">
-                                    {lesson.title}
-                                  </p>
-                                  <Badge
-                                    variant={
-                                      lesson.status === "published"
-                                        ? "success"
-                                        : "accent"
-                                    }
-                                  >
-                                    {lesson.status}
-                                  </Badge>
-                                </div>
-                                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                  Updated{" "}
-                                  {new Date(lesson.updated_at).toLocaleString()}
-                                </p>
-                              </div>
-                              <div className="flex shrink-0 items-center gap-1">
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={updateLessonMutation.isPending}
-                                  onClick={() =>
-                                    updateLessonMutation.mutate({
-                                      lessonId: lesson.id,
-                                      body: {
-                                        status:
-                                          lesson.status === "published"
-                                            ? "draft"
-                                            : "published",
-                                      },
-                                    })
-                                  }
-                                >
-                                  {lesson.status === "published" ? (
-                                    <>
-                                      <EyeOff className="h-3.5 w-3.5" />
-                                      Unpublish
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Eye className="h-3.5 w-3.5" />
-                                      Publish
-                                    </>
-                                  )}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label={`Edit ${lesson.title}`}
-                                  onClick={() => openEditLesson(lesson)}
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </Button>
-                              </div>
+                        groupedLessons.map((section) => (
+                          <div key={section.id} className="space-y-3">
+                            <div className="flex items-center justify-between border-b border-border pb-1.5">
+                              <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                                {section.title}
+                              </p>
+                              <span className="font-mono text-[11px] text-muted-foreground">
+                                {section.items.length} lesson
+                                {section.items.length === 1 ? "" : "s"}
+                              </span>
                             </div>
 
-                            <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
-                              {lesson.content}
-                            </p>
+                            {section.items.map((lesson) => (
+                              <div
+                                key={lesson.id}
+                                className="space-y-3 rounded-2xl border border-border bg-muted/35 p-4"
+                              >
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <p className="text-sm font-bold text-foreground">
+                                        {lesson.title}
+                                      </p>
+                                      <Badge
+                                        variant={
+                                          lesson.status === "published"
+                                            ? "success"
+                                            : "accent"
+                                        }
+                                      >
+                                        {lesson.status}
+                                      </Badge>
+                                    </div>
+                                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                      Updated{" "}
+                                      {new Date(lesson.updated_at).toLocaleString()}
+                                    </p>
+                                  </div>
+                                  <div className="flex shrink-0 flex-wrap items-center gap-1">
+                                    {otherOfferings.length > 0 && (
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => {
+                                          setCopyLesson(lesson);
+                                          setCopyTargetIds([]);
+                                        }}
+                                      >
+                                        <Copy className="h-3.5 w-3.5" />
+                                        Copy to Arm
+                                      </Button>
+                                    )}
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={updateLessonMutation.isPending}
+                                      onClick={() =>
+                                        updateLessonMutation.mutate({
+                                          lessonId: lesson.id,
+                                          body: {
+                                            status:
+                                              lesson.status === "published"
+                                                ? "draft"
+                                                : "published",
+                                          },
+                                        })
+                                      }
+                                    >
+                                      {lesson.status === "published" ? (
+                                        <>
+                                          <EyeOff className="h-3.5 w-3.5" />
+                                          Unpublish
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Eye className="h-3.5 w-3.5" />
+                                          Publish
+                                        </>
+                                      )}
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      aria-label={`Edit ${lesson.title}`}
+                                      onClick={() => openEditLesson(lesson)}
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </Button>
+                                  </div>
+                                </div>
 
-                            {lesson.video_url && (
-                              <div className="space-y-1.5">
-                                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                                  <Film className="h-3.5 w-3.5 text-primary" />
-                                  Embedded Video
+                                <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
+                                  {lesson.content}
                                 </p>
-                                <VideoEmbed
-                                  url={lesson.video_url}
-                                  title={lesson.title}
+
+                                {lesson.video_url && (
+                                  <div className="space-y-1.5">
+                                    <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                                      <Film className="h-3.5 w-3.5 text-primary" />
+                                      Embedded Video
+                                    </p>
+                                    <VideoEmbed
+                                      url={lesson.video_url}
+                                      title={lesson.title}
+                                    />
+                                  </div>
+                                )}
+
+                                <FileAttachmentList files={lesson.attachments} />
+
+                                <AttachmentUploader
+                                  uploadPath={`/offerings/${selectedOfferingId}/lessons/${lesson.id}/attachments`}
+                                  allowVideo
+                                  onUploaded={invalidateLessons}
                                 />
                               </div>
-                            )}
-
-                            <FileAttachmentList files={lesson.attachments} />
-
-                            <AttachmentUploader
-                              uploadPath={`/offerings/${selectedOfferingId}/lessons/${lesson.id}/attachments`}
-                              allowVideo
-                              onUploaded={invalidateLessons}
-                            />
+                            ))}
                           </div>
                         ))
                       )}
@@ -496,6 +823,90 @@ export default function TeacherOfferingsPage() {
         </div>
       )}
 
+      {/* Copy Lesson to Another Class Arm Dialog */}
+      <Dialog
+        open={copyLesson !== null}
+        onOpenChange={(open) => {
+          if (!open && !copyLessonMutation.isPending) setCopyLesson(null);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Copy Lesson to Other Class Arms</DialogTitle>
+            <DialogDescription>
+              Duplicate &ldquo;{copyLesson?.title}&rdquo; into any of your other
+              assigned subject offerings in one click.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (copyTargetIds.length === 0) {
+                toast.error("Select at least one target class arm.");
+                return;
+              }
+              copyLessonMutation.mutate();
+            }}
+            className="mt-4 space-y-4"
+          >
+            <div className="space-y-2">
+              {otherOfferings.map((o) => {
+                const checked = copyTargetIds.includes(o.id);
+                return (
+                  <label
+                    key={o.id}
+                    className={cn(
+                      "flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs cursor-pointer transition-colors",
+                      checked
+                        ? "border-primary bg-primary/10 text-foreground"
+                        : "border-border bg-muted/30 text-muted-foreground"
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setCopyTargetIds((prev) =>
+                          prev.includes(o.id)
+                            ? prev.filter((id) => id !== o.id)
+                            : [...prev, o.id]
+                        )
+                      }
+                      className="accent-primary"
+                    />
+                    <span className="font-semibold text-foreground">
+                      {formatOfferingTitle(o)}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCopyLesson(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  copyTargetIds.length === 0 || copyLessonMutation.isPending
+                }
+              >
+                {copyLessonMutation.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Copy className="h-4 w-4" />
+                )}
+                Copy Lesson
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       {/* Edit Lesson Dialog */}
       <Dialog
         open={editingLesson !== null}
@@ -507,7 +918,7 @@ export default function TeacherOfferingsPage() {
           <DialogHeader>
             <DialogTitle>Edit Lesson</DialogTitle>
             <DialogDescription>
-              Update lesson notes, embedded video link, or visibility.
+              Update lesson module, notes, video link, or visibility.
             </DialogDescription>
           </DialogHeader>
           {editingLesson && (
@@ -520,12 +931,28 @@ export default function TeacherOfferingsPage() {
                     title: editTitle.trim(),
                     content: editContent.trim(),
                     video_url: editVideoUrl.trim() || null,
+                    module_id: editModuleId || null,
                     status: editStatus,
                   },
                 });
               }}
               className="mt-4 space-y-4"
             >
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-lesson-mod">Module / Week</Label>
+                <SelectField
+                  id="edit-lesson-mod"
+                  value={editModuleId}
+                  onChange={(e) => setEditModuleId(e.target.value)}
+                >
+                  <option value="">General / No module</option>
+                  {orderedModules.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.title}
+                    </option>
+                  ))}
+                </SelectField>
+              </div>
               <div className="space-y-1.5">
                 <Label htmlFor="edit-lesson-title">Title</Label>
                 <Input
@@ -540,7 +967,7 @@ export default function TeacherOfferingsPage() {
                 <textarea
                   id="edit-lesson-content"
                   required
-                  rows={6}
+                  rows={5}
                   value={editContent}
                   onChange={(e) => setEditContent(e.target.value)}
                   className="w-full rounded-xl border border-input bg-card px-3.5 py-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

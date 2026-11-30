@@ -24,6 +24,12 @@ class Lesson(Base):
         nullable=False,
         index=True,
     )
+    module_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("course_modules.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -40,6 +46,7 @@ class Lesson(Base):
     )
 
     author = relationship("User", lazy="joined")
+    module = relationship("CourseModule", lazy="joined")
     attachments = relationship(
         "StoredFile",
         back_populates="lesson",

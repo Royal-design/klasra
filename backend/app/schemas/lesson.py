@@ -45,6 +45,7 @@ class LessonCreateRequest(BaseModel):
     title: str = Field(min_length=2, max_length=200)
     content: str = Field(min_length=1, max_length=50000)
     video_url: str | None = Field(default=None, max_length=500)
+    module_id: uuid.UUID | None = None
     status: LessonStatus = "published"
 
     @field_validator("status", mode="before")
@@ -62,6 +63,7 @@ class LessonUpdateRequest(BaseModel):
     title: str | None = Field(default=None, min_length=2, max_length=200)
     content: str | None = Field(default=None, min_length=1, max_length=50000)
     video_url: str | None = Field(default=None, max_length=500)
+    module_id: uuid.UUID | None = None
     status: LessonStatus | None = None
 
     @field_validator("status", mode="before")
@@ -91,6 +93,8 @@ class LessonResponse(BaseModel):
     id: uuid.UUID
     school_id: uuid.UUID
     subject_offering_id: uuid.UUID
+    module_id: uuid.UUID | None = None
+    module_title: str | None = None
     created_by_user_id: uuid.UUID | None
     author_full_name: str | None = None
     title: str

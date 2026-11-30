@@ -39,6 +39,8 @@ def _to_lesson_response(lesson) -> LessonResponse:
         id=lesson.id,
         school_id=lesson.school_id,
         subject_offering_id=lesson.subject_offering_id,
+        module_id=lesson.module_id,
+        module_title=lesson.module.title if lesson.module else None,
         created_by_user_id=lesson.created_by_user_id,
         author_full_name=lesson.author.full_name if lesson.author else None,
         title=lesson.title,

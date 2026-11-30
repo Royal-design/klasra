@@ -21,6 +21,7 @@ from app.models.grade import Grade
 from app.models.guardian import GuardianLink
 from app.models.lesson import Lesson, StoredFile
 from app.models.membership import SchoolMembership
+from app.models.module import CourseModule
 from app.models.password_reset import PasswordResetToken
 from app.models.platform_admin_invite import PlatformAdminInvitation
 from app.models.registration import StudentInvite, StudentRegistrationRequest
@@ -39,6 +40,7 @@ __all__ = [
     "AttendanceRecord",
     "AuditEvent",
     "ClassGroup",
+    "CourseModule",
     "Enrollment",
     "Grade",
     "GuardianLink",

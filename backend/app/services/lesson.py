@@ -146,10 +146,20 @@ def create_lesson(
     offering = _get_offering_and_check_teacher(
         db, offering_id=offering_id, user_id=actor_user_id
     )
+    if payload.module_id is not None:
+        from app.services.module import validate_module_for_offering
+
+        validate_module_for_offering(
+            db,
+            school_id=offering.school_id,
+            offering_id=offering.id,
+            module_id=payload.module_id,
+        )
     now = _utcnow()
     lesson = Lesson(
         school_id=offering.school_id,
         subject_offering_id=offering.id,
+        module_id=payload.module_id,
         created_by_user_id=actor_user_id,
         title=payload.title.strip(),
         content=payload.content,
@@ -222,6 +232,17 @@ def update_lesson(
         lesson.content = payload.content
     if "video_url" in payload.model_fields_set:
         lesson.video_url = payload.video_url
+    if "module_id" in payload.model_fields_set:
+        if payload.module_id is not None:
+            from app.services.module import validate_module_for_offering
+
+            validate_module_for_offering(
+                db,
+                school_id=offering.school_id,
+                offering_id=offering.id,
+                module_id=payload.module_id,
+            )
+        lesson.module_id = payload.module_id
     if payload.status is not None:
         lesson.status = payload.status
         if payload.status == "published" and lesson.published_at is None:
