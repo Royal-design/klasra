@@ -450,3 +450,14 @@ export interface AssessmentAttempt {
 }
 
 type NoneToNull = null;
+
+export interface ParentChildSummary {
+  link_id: string;
+  school_id: string;
+  school_name: string;
+  school_slug: string;
+  student_user_id: string;
+  student_full_name: string;
+  relationship_label: string;
+  approved_at: string | null;
+}

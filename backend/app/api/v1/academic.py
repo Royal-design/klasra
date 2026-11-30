@@ -898,3 +898,48 @@ def list_offering_students_endpoint(
             )
         )
     return build_paginated_response(items, total=total, pagination=pagination)
+
+
+@teacher_academic_router.get(
+    "/student/offerings",
+    response_model=PaginatedResponse[SubjectOfferingResponse],
+    summary="List active subject offerings for the authenticated enrolled student",
+)
+def list_student_offerings_endpoint(
+    q: str | None = Query(default=None, max_length=100),
+    pagination: PaginationParams = Depends(get_pagination_params),
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> PaginatedResponse[SubjectOfferingResponse]:
+    memberships = membership_repo.list_user_memberships(db, user_id=auth.user.id)
+    student_membership = next(
+        (m for m in memberships if m.role == "student" and m.status == "active"),
+        None,
+    )
+    if student_membership is None:
+        raise AppError(
+            status_code=403,
+            code="FORBIDDEN",
+            message="Active student membership required.",
+        )
+
+    offerings, total = academic_repo.list_student_subject_offerings(
+        db,
+        school_id=student_membership.school_id,
+        student_user_id=auth.user.id,
+        q=q,
+        offset=pagination.offset,
+        limit=pagination.page_size,
+    )
+    items = [
+        _to_offering_response(
+            offering,
+            academic_repo.list_offering_teacher_ids(
+                db,
+                school_id=student_membership.school_id,
+                subject_offering_id=offering.id,
+            ),
+        )
+        for offering in offerings
+    ]
+    return build_paginated_response(items, total=total, pagination=pagination)

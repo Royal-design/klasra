@@ -792,3 +792,13 @@ def test_teacher_offerings_and_offering_students_roster_isolation(
     _login(client, "admin@beta.example.com", "SchoolAdminPass123!")
     assert client.get(f"/api/v1/offerings/{offering_id}/students").status_code == 403
     assert school_b != school_a
+
+    # Enrolled student sees their active subject offering via /student/offerings
+    _login(client, "ada.student@alpha.example.com", "StudentPassword123!")
+    stu_off = client.get("/api/v1/student/offerings")
+    assert stu_off.status_code == 200
+    assert stu_off.json()["meta"]["total"] == 1
+    assert stu_off.json()["items"][0]["id"] == offering_id
+    # Student cannot access /teacher/offerings or offering roster (403)
+    assert client.get("/api/v1/teacher/offerings").status_code == 403
+    assert client.get(f"/api/v1/offerings/{offering_id}/students").status_code == 403

@@ -418,6 +418,65 @@ def list_offering_enrolled_students(
     return count_and_paginate_scalars(db, stmt, offset=offset, limit=limit)
 
 
+def list_student_subject_offerings(
+    db: Session,
+    *,
+    school_id: uuid.UUID,
+    student_user_id: uuid.UUID,
+    q: str | None = None,
+    offset: int = 0,
+    limit: int = 20,
+) -> tuple[list[SubjectOffering], int]:
+    active_enrollments = list(
+        db.scalars(
+            select(Enrollment).where(
+                Enrollment.school_id == school_id,
+                Enrollment.student_user_id == student_user_id,
+                Enrollment.status == "active",
+            )
+        ).all()
+    )
+    if not active_enrollments:
+        return [], 0
+
+    whole_class_ids = {
+        e.class_group_id for e in active_enrollments if e.subject_offering_id is None
+    }
+    direct_offering_ids = {
+        e.subject_offering_id
+        for e in active_enrollments
+        if e.subject_offering_id is not None
+    }
+
+    filters = []
+    if whole_class_ids:
+        filters.append(SubjectOffering.class_group_id.in_(whole_class_ids))
+    if direct_offering_ids:
+        filters.append(SubjectOffering.id.in_(direct_offering_ids))
+
+    stmt = (
+        select(SubjectOffering)
+        .join(Subject, Subject.id == SubjectOffering.subject_id)
+        .join(ClassGroup, ClassGroup.id == SubjectOffering.class_group_id)
+        .where(
+            SubjectOffering.school_id == school_id,
+            SubjectOffering.status == "active",
+            or_(*filters),
+        )
+    )
+    if q and q.strip():
+        pattern = f"%{escape_like(q.strip())}%"
+        stmt = stmt.where(
+            or_(
+                Subject.name.ilike(pattern, escape="\\"),
+                Subject.code.ilike(pattern, escape="\\"),
+                ClassGroup.name.ilike(pattern, escape="\\"),
+            )
+        )
+    stmt = stmt.order_by(Subject.code.asc(), SubjectOffering.created_at.desc())
+    return count_and_paginate_scalars(db, stmt, offset=offset, limit=limit)
+
+
 # --- Enrollments ---
 def get_enrollment(
     db: Session, *, school_id: uuid.UUID, enrollment_id: uuid.UUID
