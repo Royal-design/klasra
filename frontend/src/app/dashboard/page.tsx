@@ -1,11 +1,21 @@
 "use client";
 
+import Link from "next/link";
 import {
+  ArrowRight,
+  Award,
+  BookOpen,
   Building2,
+  CalendarCheck2,
   CheckCircle2,
+  ClipboardList,
   Clock,
+  FileCheck2,
   GraduationCap,
+  HeartHandshake,
   Shield,
+  SlidersHorizontal,
+  Users,
 } from "lucide-react";
 import { PortalShell } from "@/components/layout/portal-shell";
 import { Badge } from "@/components/ui/badge";
@@ -18,12 +28,114 @@ import {
 } from "@/components/ui/card";
 import { useAuth } from "@/lib/auth-context";
 
+interface QuickAction {
+  title: string;
+  description: string;
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
 export default function DashboardPage() {
   const { user, activeMembership } = useAuth();
 
   const pendingMemberships = (user?.memberships || []).filter(
     (m) => m.status === "pending"
   );
+
+  const quickActions: QuickAction[] = [];
+  if (user?.is_platform_admin) {
+    quickActions.push({
+      title: "Schools Directory",
+      description: "Onboard new schools, inspect status, or suspend/reactivate.",
+      href: "/platform/schools",
+      icon: Shield,
+    });
+  }
+  const role = activeMembership?.role;
+  if (role === "school_admin") {
+    quickActions.push(
+      {
+        title: "Academic Setup",
+        description: "Manage sessions, terms, levels, arms, subjects & enrollments.",
+        href: "/school/academics",
+        icon: Building2,
+      },
+      {
+        title: "Users & Invites",
+        description: "Invite staff, approve students, or bulk import CSV/XLSX.",
+        href: "/school/users",
+        icon: Users,
+      },
+      {
+        title: "Guardian Links",
+        description: "Approve or revoke parent-to-child links.",
+        href: "/school/guardians",
+        icon: HeartHandshake,
+      },
+      {
+        title: "School Profile",
+        description: "Configure school terminology and settings.",
+        href: "/school/settings",
+        icon: SlidersHorizontal,
+      }
+    );
+  } else if (role === "teacher") {
+    quickActions.push(
+      {
+        title: "My Offerings & Lessons",
+        description: "Publish notes, embed videos, and upload 50 MB lesson media.",
+        href: "/teacher/offerings",
+        icon: BookOpen,
+      },
+      {
+        title: "Assignments & Grading",
+        description: "Create assignments and review submissions in split-screen.",
+        href: "/teacher/assignments",
+        icon: ClipboardList,
+      },
+      {
+        title: "Quizzes & Exams",
+        description: "Build auto-graded quizzes, CA tests, and exams.",
+        href: "/teacher/assessments",
+        icon: FileCheck2,
+      },
+      {
+        title: "Attendance Roll Call",
+        description: "One-tap daily Present/Absent/Late/Excused tracking.",
+        href: "/teacher/attendance",
+        icon: CalendarCheck2,
+      }
+    );
+  } else if (role === "student") {
+    quickActions.push(
+      {
+        title: "My Classes",
+        description: "Read lessons, watch videos, submit work, and take exams.",
+        href: "/student/classes",
+        icon: BookOpen,
+      },
+      {
+        title: "My Grades & Results",
+        description: "Check published assignment scores, exam marks, and feedback.",
+        href: "/student/grades",
+        icon: Award,
+      },
+      {
+        title: "My Attendance",
+        description: "View your attendance rate and daily class history.",
+        href: "/student/attendance",
+        icon: CalendarCheck2,
+      }
+    );
+  }
+  if (user?.memberships.some((m) => m.role === "parent" && m.status === "active")) {
+    quickActions.push({
+      title: "My Children",
+      description: "Track approved children's grades, exams, and attendance.",
+      href: "/parent/children",
+      icon: HeartHandshake,
+    });
+  }
 
   return (
     <PortalShell>
@@ -67,6 +179,35 @@ export default function DashboardPage() {
               </CardDescription>
             </CardHeader>
           </Card>
+        )}
+
+        {/* Role-Aware Quick Actions */}
+        {quickActions.length > 0 && (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {quickActions.map((action) => {
+              const Icon = action.icon;
+              return (
+                <Link
+                  key={action.href}
+                  href={action.href}
+                  className="group rounded-2xl border border-border bg-card p-5 transition-all hover:-translate-y-0.5 hover:border-primary/50"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                      <Icon className="h-4 w-4" />
+                    </div>
+                    <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                  </div>
+                  <p className="mt-3 font-display text-sm font-bold text-foreground">
+                    {action.title}
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {action.description}
+                  </p>
+                </Link>
+              );
+            })}
+          </div>
         )}
 
         {/* Account & School Memberships */}

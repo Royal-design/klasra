@@ -100,6 +100,7 @@ def env() -> Generator[
             },
         ).json()["school"]["id"]
 
+        email_provider.sent.clear()
         yield client, SessionLocal, email_provider, {"school_a": school_a, "school_b": school_b}
 
     Base.metadata.drop_all(engine)
