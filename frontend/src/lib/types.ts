@@ -136,6 +136,7 @@ export interface SubjectOffering {
   subject_name: string | null;
   term_id: string | null;
   term_name: string | null;
+  description?: string | null;
   status: string;
   teacher_user_ids: string[];
   teachers: OfferingTeacherSummary[];

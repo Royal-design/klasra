@@ -27,6 +27,7 @@ from app.schemas.academic import (
     SubjectOfferingCreateRequest,
     SubjectOfferingUpdateRequest,
     SubjectUpdateRequest,
+    TeacherOfferingUpdateRequest,
     TermCreateRequest,
     TermUpdateRequest,
     YearLevelCreateRequest,
@@ -867,6 +868,7 @@ def create_subject_offering(
         class_group_id=group.id,
         subject_id=subject.id,
         term_id=payload.term_id,
+        description=payload.description,
         status="active",
     )
     db.add(offering)
@@ -913,8 +915,15 @@ def update_subject_offering(
     if offering is None:
         raise AppError(404, "SUBJECT_OFFERING_NOT_FOUND", "Subject offering not found.")
 
-    if payload.status is not None:
+    changes: dict[str, object] = {}
+    if payload.status is not None and payload.status != offering.status:
         offering.status = payload.status
+        changes["status"] = offering.status
+    if "description" in payload.model_fields_set and payload.description != offering.description:
+        offering.description = payload.description
+        changes["description_updated"] = True
+
+    if changes:
         record_audit_event(
             db,
             action="subject_offering.updated",
@@ -922,13 +931,67 @@ def update_subject_offering(
             target_id=offering.id,
             actor_user_id=actor_user_id,
             school_id=school_id,
-            metadata={"status": offering.status},
+            metadata=changes,
         )
         db.commit()
         db.refresh(offering)
 
     teacher_ids = academic_repo.list_offering_teacher_ids(
         db, school_id=school_id, subject_offering_id=offering.id
+    )
+    return offering, teacher_ids
+
+
+def update_teacher_offering_description(
+    db: Session,
+    *,
+    offering_id: uuid.UUID,
+    payload: TeacherOfferingUpdateRequest,
+    actor_user_id: uuid.UUID,
+) -> tuple[SubjectOffering, list[uuid.UUID]]:
+    offering = academic_repo.get_subject_offering_by_id(db, offering_id=offering_id)
+    if offering is None:
+        raise AppError(404, "SUBJECT_OFFERING_NOT_FOUND", "Subject offering not found.")
+
+    membership = membership_repo.get_user_membership_in_school(
+        db, user_id=actor_user_id, school_id=offering.school_id
+    )
+    if membership is None or membership.status != "active" or membership.role != "teacher":
+        raise AppError(
+            403,
+            "FORBIDDEN",
+            "Only assigned teachers can update this offering overview.",
+        )
+
+    assignment = academic_repo.get_offering_teacher(
+        db,
+        school_id=offering.school_id,
+        subject_offering_id=offering.id,
+        teacher_user_id=actor_user_id,
+    )
+    if assignment is None:
+        raise AppError(
+            403,
+            "FORBIDDEN",
+            "Only teachers assigned to this subject offering can update its overview.",
+        )
+
+    if "description" in payload.model_fields_set and payload.description != offering.description:
+        offering.description = payload.description
+        record_audit_event(
+            db,
+            action="subject_offering.description_updated",
+            target_type="subject_offering",
+            target_id=offering.id,
+            actor_user_id=actor_user_id,
+            school_id=offering.school_id,
+            metadata={"has_description": offering.description is not None},
+        )
+        db.commit()
+        db.refresh(offering)
+
+    teacher_ids = academic_repo.list_offering_teacher_ids(
+        db, school_id=offering.school_id, subject_offering_id=offering.id
     )
     return offering, teacher_ids
 

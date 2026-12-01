@@ -39,6 +39,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
+import { Textarea } from "@/components/ui/textarea";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useSchoolTerminology } from "@/hooks/use-school-terminology";
@@ -135,6 +136,7 @@ export default function SchoolAcademicsPage() {
   const [offSubjectId, setOffSubjectId] = React.useState("");
   const [offTermId, setOffTermId] = React.useState("");
   const [offTeacherId, setOffTeacherId] = React.useState("");
+  const [offDescription, setOffDescription] = React.useState("");
 
   const [enrStudentId, setEnrStudentId] = React.useState("");
   const [enrClassId, setEnrClassId] = React.useState("");
@@ -152,6 +154,7 @@ export default function SchoolAcademicsPage() {
   const [editOrder, setEditOrder] = React.useState("1");
   const [editLevelId, setEditLevelId] = React.useState("");
   const [editAssignTeacherId, setEditAssignTeacherId] = React.useState("");
+  const [editDescription, setEditDescription] = React.useState("");
 
   const [deleteTarget, setDeleteTarget] = React.useState<DeleteTarget | null>(null);
 
@@ -258,6 +261,9 @@ export default function SchoolAcademicsPage() {
       if (vars.path === "/subjects") {
         setSubjectCode("");
         setSubjectName("");
+      }
+      if (vars.path === "/subject-offerings") {
+        setOffDescription("");
       }
     },
     onError: (err) => {
@@ -509,6 +515,7 @@ export default function SchoolAcademicsPage() {
       setEditName(next.item.name);
     } else if (next.kind === "offering") {
       setEditStatus(next.item.status);
+      setEditDescription(next.item.description || "");
       setEditAssignTeacherId("");
     }
   };
@@ -549,7 +556,10 @@ export default function SchoolAcademicsPage() {
     } else if (editState.kind === "offering") {
       updateMutation.mutate({
         path: `/subject-offerings/${editState.item.id}`,
-        body: { status: editStatus },
+        body: {
+          status: editStatus,
+          description: editDescription.trim() || null,
+        },
       });
     }
   };
@@ -1506,6 +1516,7 @@ export default function SchoolAcademicsPage() {
                           class_group_id: classId,
                           subject_id: subjId,
                           term_id: offTermId || null,
+                          description: offDescription.trim() || null,
                           teacher_user_ids: offTeacherId ? [offTeacherId] : [],
                         },
                       });
@@ -1574,6 +1585,17 @@ export default function SchoolAcademicsPage() {
                         ))}
                       </SelectField>
                     </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="off-desc">Course overview / description (optional)</Label>
+                      <Textarea
+                        id="off-desc"
+                        rows={3}
+                        maxLength={2000}
+                        placeholder="e.g., Covers algebra, trigonometry, and weekly quizzes."
+                        value={offDescription}
+                        onChange={(e) => setOffDescription(e.target.value)}
+                      />
+                    </div>
                     <Button type="submit" disabled={createMutation.isPending}>
                       <Plus className="h-4 w-4" />
                       Create Offering
@@ -1613,6 +1635,11 @@ export default function SchoolAcademicsPage() {
                                 ? o.teachers.map((t) => t.full_name).join(", ")
                                 : "Unassigned"}
                             </p>
+                            {o.description && (
+                              <p className="mt-1 line-clamp-2 text-xs text-muted-foreground/90">
+                                {o.description}
+                              </p>
+                            )}
                           </div>
                           <div className="flex shrink-0 items-center gap-1">
                             <Badge variant={o.status === "active" ? "success" : "outline"}>
@@ -2052,6 +2079,18 @@ export default function SchoolAcademicsPage() {
                       <option value="active">Active</option>
                       <option value="archived">Archived</option>
                     </SelectField>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-off-desc">Course overview / description (optional)</Label>
+                    <Textarea
+                      id="edit-off-desc"
+                      rows={3}
+                      maxLength={2000}
+                      placeholder="Short syllabus summary or class expectations..."
+                      value={editDescription}
+                      onChange={(e) => setEditDescription(e.target.value)}
+                    />
                   </div>
 
                   <div className="space-y-2">

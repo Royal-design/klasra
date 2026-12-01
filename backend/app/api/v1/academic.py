@@ -35,6 +35,7 @@ from app.schemas.academic import (
     SubjectOfferingUpdateRequest,
     SubjectResponse,
     SubjectUpdateRequest,
+    TeacherOfferingUpdateRequest,
     TermCreateRequest,
     TermResponse,
     TermUpdateRequest,
@@ -110,6 +111,7 @@ def _to_offering_response(offering, teacher_ids: list[uuid.UUID]) -> SubjectOffe
         subject_name=offering.subject.name if offering.subject else None,
         term_id=offering.term_id,
         term_name=offering.term.name if offering.term else None,
+        description=offering.description,
         status=offering.status,
         teacher_user_ids=teacher_ids,
         teachers=teachers,
@@ -831,6 +833,26 @@ def list_teacher_offerings_endpoint(
         for offering in offerings
     ]
     return build_paginated_response(items, total=total, pagination=pagination)
+
+
+@teacher_academic_router.patch(
+    "/teacher/offerings/{offering_id}",
+    response_model=SubjectOfferingResponse,
+    summary="Update optional course overview/description for an assigned offering (Assigned Teacher)",
+)
+def update_teacher_offering_endpoint(
+    offering_id: uuid.UUID,
+    payload: TeacherOfferingUpdateRequest,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> SubjectOfferingResponse:
+    offering, teacher_ids = academic_service.update_teacher_offering_description(
+        db,
+        offering_id=offering_id,
+        payload=payload,
+        actor_user_id=auth.user.id,
+    )
+    return _to_offering_response(offering, teacher_ids)
 
 
 @teacher_academic_router.get(

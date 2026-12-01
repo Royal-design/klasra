@@ -40,6 +40,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
+import { Textarea } from "@/components/ui/textarea";
 import { CardListSkeleton, GridCardsSkeleton } from "@/components/ui/skeleton";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -96,6 +97,10 @@ export default function TeacherOfferingsPage() {
   const [copyLesson, setCopyLesson] = React.useState<Lesson | null>(null);
   const [copyTargetIds, setCopyTargetIds] = React.useState<string[]>([]);
 
+  // Course overview inline editor
+  const [editingOverview, setEditingOverview] = React.useState(false);
+  const [overviewDraft, setOverviewDraft] = React.useState("");
+
   const offeringsQuery = useQuery<PaginatedResponse<SubjectOffering>>({
     queryKey: ["teacher", "offerings"],
     queryFn: () => apiRequest("/teacher/offerings?page_size=100"),
@@ -112,6 +117,31 @@ export default function TeacherOfferingsPage() {
 
   const activeOffering = offerings.find((o) => o.id === selectedOfferingId) || null;
   const otherOfferings = offerings.filter((o) => o.id !== selectedOfferingId);
+
+  React.useEffect(() => {
+    setEditingOverview(false);
+    setOverviewDraft(activeOffering?.description || "");
+  }, [activeOffering?.id, activeOffering?.description]);
+
+  const updateOverviewMutation = useMutation({
+    mutationFn: (description: string | null) =>
+      apiRequest<SubjectOffering>(`/teacher/offerings/${selectedOfferingId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ description }),
+      }),
+    onSuccess: () => {
+      toast.success("Course overview updated.");
+      setEditingOverview(false);
+      queryClient.invalidateQueries({ queryKey: ["teacher", "offerings"] });
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof ApiClientError
+          ? err.message
+          : "Could not update course overview."
+      );
+    },
+  });
 
   const modulesQuery = useQuery<PaginatedResponse<CourseModule>>({
     queryKey: ["offering", selectedOfferingId, "modules"],
@@ -438,7 +468,99 @@ export default function TeacherOfferingsPage() {
               </div>
 
               {activeOffering && (
-                <div className="grid gap-6 lg:grid-cols-12">
+                <>
+                  {/* Optional Course Overview / Syllabus Summary */}
+                  <Card>
+                    <CardContent className="p-4">
+                      {editingOverview ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            updateOverviewMutation.mutate(
+                              overviewDraft.trim() || null
+                            );
+                          }}
+                          className="space-y-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <Label
+                              htmlFor="teacher-offering-overview"
+                              className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                            >
+                              Course Overview / Syllabus Summary (optional)
+                            </Label>
+                            <span className="text-[11px] text-muted-foreground">
+                              {overviewDraft.length}/2000
+                            </span>
+                          </div>
+                          <Textarea
+                            id="teacher-offering-overview"
+                            rows={3}
+                            maxLength={2000}
+                            placeholder="Share a brief syllabus summary, class expectations, or required materials..."
+                            value={overviewDraft}
+                            onChange={(e) => setOverviewDraft(e.target.value)}
+                          />
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setEditingOverview(false);
+                                setOverviewDraft(activeOffering.description || "");
+                              }}
+                            >
+                              Cancel
+                            </Button>
+                            <Button
+                              type="submit"
+                              size="sm"
+                              disabled={updateOverviewMutation.isPending}
+                            >
+                              {updateOverviewMutation.isPending && (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              )}
+                              Save Overview
+                            </Button>
+                          </div>
+                        </form>
+                      ) : (
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                              Course Overview
+                            </p>
+                            {activeOffering.description ? (
+                              <p className="mt-1 whitespace-pre-line text-sm text-foreground">
+                                {activeOffering.description}
+                              </p>
+                            ) : (
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                No course overview added yet. Add a short syllabus
+                                summary or expectations for students in this class.
+                              </p>
+                            )}
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0"
+                            onClick={() => {
+                              setOverviewDraft(activeOffering.description || "");
+                              setEditingOverview(true);
+                            }}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            {activeOffering.description ? "Edit Overview" : "Add Overview"}
+                          </Button>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+
+                  <div className="grid gap-6 lg:grid-cols-12">
                   {/* Left column: Modules Manager + Publish Lesson */}
                   <div className="space-y-6 lg:col-span-5">
                     {/* Modules Manager */}
@@ -816,7 +938,8 @@ export default function TeacherOfferingsPage() {
                       )}
                     </CardContent>
                   </Card>
-                </div>
+                  </div>
+                </>
               )}
             </>
           )}

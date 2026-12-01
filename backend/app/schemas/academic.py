@@ -193,20 +193,48 @@ class SubjectResponse(BaseModel):
 
 
 # --- Subject Offerings ---
+def _clean_optional_description(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned if cleaned else None
+
+
 class SubjectOfferingCreateRequest(BaseModel):
     class_group_id: uuid.UUID
     subject_id: uuid.UUID
     term_id: uuid.UUID | None = None
+    description: str | None = Field(default=None, max_length=2000)
     teacher_user_ids: list[uuid.UUID] = Field(default_factory=list)
+
+    @field_validator("description")
+    @classmethod
+    def clean_description(cls, value: str | None) -> str | None:
+        return _clean_optional_description(value)
 
 
 class SubjectOfferingUpdateRequest(BaseModel):
     status: Literal["active", "archived"] | None = None
+    description: str | None = Field(default=None, max_length=2000)
 
     @field_validator("status", mode="before")
     @classmethod
     def clean_status(cls, value: object) -> object:
         return normalize_enum_str(value)
+
+    @field_validator("description")
+    @classmethod
+    def clean_description(cls, value: str | None) -> str | None:
+        return _clean_optional_description(value)
+
+
+class TeacherOfferingUpdateRequest(BaseModel):
+    description: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("description")
+    @classmethod
+    def clean_description(cls, value: str | None) -> str | None:
+        return _clean_optional_description(value)
 
 
 class OfferingTeacherAssignRequest(BaseModel):
@@ -240,6 +268,7 @@ class SubjectOfferingResponse(BaseModel):
     subject_name: str | None = None
     term_id: uuid.UUID | None
     term_name: str | None = None
+    description: str | None = None
     status: str
     teacher_user_ids: list[uuid.UUID] = []
     teachers: list[OfferingTeacherSummary] = []

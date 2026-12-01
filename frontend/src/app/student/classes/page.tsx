@@ -351,6 +351,19 @@ export default function StudentClassesPage() {
 
               {activeOffering && (
                 <>
+                  {activeOffering.description && (
+                    <Card className="border-primary/20 bg-primary/5">
+                      <CardContent className="p-4">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                          Course Overview
+                        </p>
+                        <p className="mt-1 whitespace-pre-line text-sm text-foreground">
+                          {activeOffering.description}
+                        </p>
+                      </CardContent>
+                    </Card>
+                  )}
+
                   {/* Sub-tabs */}
                   <div className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-card p-1.5">
                     {[
