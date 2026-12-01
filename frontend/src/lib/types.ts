@@ -7,6 +7,9 @@ export interface MembershipSummary {
   school_slug: string | null;
   role: SchoolRole | string;
   status: "pending" | "active" | "revoked" | string;
+  class_group_id?: string | null;
+  class_group_name?: string | null;
+  year_level_name?: string | null;
 }
 
 export interface UserProfile {

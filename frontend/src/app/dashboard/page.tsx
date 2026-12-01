@@ -162,7 +162,15 @@ export default function DashboardPage() {
                 {user?.is_platform_admin
                   ? "Platform Administrator — manage schools and platform operations."
                   : activeMembership
-                  ? `${activeMembership.school_name || "Your school"} · ${activeMembership.role.replace("_", " ")}`
+                  ? `${activeMembership.school_name || "Your school"} · ${activeMembership.role.replace("_", " ")}${
+                      activeMembership.role === "student" && activeMembership.class_group_name
+                        ? ` · ${
+                            activeMembership.year_level_name
+                              ? `${activeMembership.year_level_name} — `
+                              : ""
+                          }${activeMembership.class_group_name}`
+                        : ""
+                    }`
                   : "Your account is active. Review your school memberships below."}
               </p>
             </div>
@@ -235,12 +243,33 @@ export default function DashboardPage() {
                 <span className="text-muted-foreground">Email</span>
                 <span className="font-medium text-foreground">{user?.email}</span>
               </div>
-              <div className="flex items-center justify-between border-b border-border pb-2.5">
-                <span className="text-muted-foreground">Platform Admin</span>
-                <Badge variant={user?.is_platform_admin ? "default" : "outline"}>
-                  {user?.is_platform_admin ? "Yes" : "No"}
-                </Badge>
-              </div>
+              {user?.is_platform_admin ? (
+                <div className="flex items-center justify-between border-b border-border pb-2.5">
+                  <span className="text-muted-foreground">Role</span>
+                  <Badge variant="default">Platform Admin</Badge>
+                </div>
+              ) : activeMembership?.role === "student" ? (
+                <div className="flex items-center justify-between border-b border-border pb-2.5">
+                  <span className="text-muted-foreground">Class</span>
+                  {activeMembership.class_group_name ? (
+                    <Badge variant="default">
+                      {activeMembership.year_level_name
+                        ? `${activeMembership.year_level_name} — `
+                        : ""}
+                      {activeMembership.class_group_name}
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline">Not assigned yet</Badge>
+                  )}
+                </div>
+              ) : activeMembership ? (
+                <div className="flex items-center justify-between border-b border-border pb-2.5">
+                  <span className="text-muted-foreground">Role</span>
+                  <Badge variant="outline" className="capitalize">
+                    {activeMembership.role.replace("_", " ")}
+                  </Badge>
+                </div>
+              ) : null}
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Account Status</span>
                 <Badge variant="success">Active</Badge>
@@ -271,7 +300,10 @@ export default function DashboardPage() {
                           {m.school_name || m.school_id}
                         </p>
                         <p className="font-mono text-xs text-muted-foreground">
-                          {m.role}
+                          {m.role.replace("_", " ")}
+                          {m.role === "student" && m.class_group_name
+                            ? ` · ${m.year_level_name ? `${m.year_level_name} — ` : ""}${m.class_group_name}`
+                            : ""}
                         </p>
                       </div>
                       <Badge

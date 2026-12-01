@@ -1,8 +1,11 @@
+"use client";
+
 import Link from "next/link";
 import {
   ArrowRight,
   ClipboardCheck,
   FileKey2,
+  LayoutDashboard,
   Lock,
   MessageSquareQuote,
   ScrollText,
@@ -11,6 +14,7 @@ import {
 } from "lucide-react";
 import { KlasraLogo } from "@/components/brand/klasra-logo";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/lib/auth-context";
 
 const steps = [
   {
@@ -64,6 +68,7 @@ const securityPillars = [
 ];
 
 export function OnboardingAndSecurity() {
+  const { user } = useAuth();
   return (
     <>
       {/* 3-Step Onboarding */}
@@ -184,23 +189,43 @@ export function OnboardingAndSecurity() {
         <div className="flex flex-col items-start justify-between gap-6 rounded-2xl border border-border bg-card p-8 sm:flex-row sm:items-center sm:p-10">
           <div className="max-w-xl">
             <h2 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-              Ready to enter your school portal?
+              {user
+                ? `Welcome back, ${user.full_name.split(" ")[0]}`
+                : "Ready to enter your school portal?"}
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              Sign in as a School Admin, Teacher, Student, or Parent — or use a
-              school registration code to request student access.
+              {user
+                ? "You're already signed in. Jump straight back into your school workspace and active classes."
+                : "Sign in as a School Admin, Teacher, Student, or Parent — or use a school registration code to request student access."}
             </p>
           </div>
           <div className="flex flex-col gap-3 sm:flex-row">
-            <Button size="lg" asChild>
-              <Link href="/login">
-                Sign In to Klasra
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </Button>
-            <Button size="lg" variant="outline" asChild>
-              <Link href="/register/student">Student Registration</Link>
-            </Button>
+            {user ? (
+              <>
+                <Button size="lg" asChild>
+                  <Link href="/dashboard">
+                    <LayoutDashboard className="h-4 w-4" />
+                    Go to Dashboard
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </Button>
+                <Button size="lg" variant="outline" asChild>
+                  <Link href="/settings">Account Settings</Link>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button size="lg" asChild>
+                  <Link href="/login">
+                    Sign In to Klasra
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </Button>
+                <Button size="lg" variant="outline" asChild>
+                  <Link href="/register/student">Student Registration</Link>
+                </Button>
+              </>
+            )}
           </div>
         </div>
       </section>
@@ -216,9 +241,15 @@ export function OnboardingAndSecurity() {
           </div>
 
           <div className="flex flex-wrap items-center gap-6 text-xs font-medium text-muted-foreground">
-            <Link href="/login" className="hover:text-foreground">
-              Sign In
-            </Link>
+            {user ? (
+              <Link href="/dashboard" className="hover:text-foreground">
+                Dashboard
+              </Link>
+            ) : (
+              <Link href="/login" className="hover:text-foreground">
+                Sign In
+              </Link>
+            )}
             <Link href="/register/student" className="hover:text-foreground">
               Student Registration
             </Link>

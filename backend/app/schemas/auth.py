@@ -19,6 +19,9 @@ class MembershipSummary(BaseModel):
     school_slug: str | None = None
     role: str
     status: str
+    class_group_id: uuid.UUID | None = None
+    class_group_name: str | None = None
+    year_level_name: str | None = None
 
 
 class UserProfile(BaseModel):

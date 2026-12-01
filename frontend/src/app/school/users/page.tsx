@@ -33,7 +33,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PaginationBar } from "@/components/ui/pagination-bar";
 import { SelectField } from "@/components/ui/select-field";
-import { Textarea } from "@/components/ui/textarea";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import type {
@@ -75,6 +74,46 @@ function downloadSampleCsv() {
   URL.revokeObjectURL(url);
 }
 
+function downloadStaffInviteSampleCsv() {
+  const sample = [
+    "full_name,email,role",
+    "Mr. Chidi Eze,chidi@school.edu,teacher",
+    "Mrs. Ada Obi,ada@school.edu,teacher",
+    "Dr. Tunde Bello,tunde@school.edu,school_admin",
+  ].join("\n");
+  const blob = new Blob([sample], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "klasra-staff-invite-template.csv";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function parseCsvRow(line: string): string[] {
+  const result: string[] = [];
+  let current = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === "," && !inQuotes) {
+      result.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  result.push(current.trim());
+  return result;
+}
+
 export default function SchoolUsersPage() {
   const { activeMembership } = useAuth();
   const schoolId = activeMembership?.school_id;
@@ -102,7 +141,10 @@ export default function SchoolUsersPage() {
   const [inviteEmail, setInviteEmail] = React.useState("");
   const [inviteRole, setInviteRole] = React.useState<"teacher" | "school_admin">("teacher");
   const [inviteOfferingIds, setInviteOfferingIds] = React.useState<string[]>([]);
-  const [bulkStaffText, setBulkStaffText] = React.useState("");
+  const [bulkStaffFile, setBulkStaffFile] = React.useState<File | null>(null);
+  const [bulkStaffItems, setBulkStaffItems] = React.useState<
+    Array<{ email: string; full_name: string; role: "teacher" | "school_admin" }>
+  >([]);
   const [bulkStaffRole, setBulkStaffRole] = React.useState<"teacher" | "school_admin">("teacher");
   const [bulkSkipped, setBulkSkipped] = React.useState<Array<{ email: string; reason: string }>>([]);
 
@@ -277,7 +319,8 @@ export default function SchoolUsersPage() {
       );
       setBulkSkipped(res.skipped);
       if (res.created_count > 0) {
-        setBulkStaffText("");
+        setBulkStaffFile(null);
+        setBulkStaffItems([]);
       }
       queryClient.invalidateQueries({ queryKey: ["school", schoolId, "staff-invitations"] });
     },
@@ -316,49 +359,105 @@ export default function SchoolUsersPage() {
     },
   });
 
-  const handleBulkStaffSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const lines = bulkStaffText
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (lines.length === 0) {
-      toast.error("Enter at least one staff member (Name, email@school.edu).");
+  const handleBulkStaffCsvSelected = async (file: File | null) => {
+    setBulkSkipped([]);
+    if (!file) {
+      setBulkStaffFile(null);
+      setBulkStaffItems([]);
       return;
     }
-    const items: Array<{
-      email: string;
-      full_name: string;
-      role: "teacher" | "school_admin";
-    }> = [];
-    for (const line of lines) {
-      const parts = line.split(/[,\t;]+/).map((p) => p.trim()).filter(Boolean);
-      let emailVal = "";
-      let nameVal = "";
-      if (parts.length >= 2) {
-        const emailIdx = parts.findIndex((p) => p.includes("@"));
-        if (emailIdx === -1) {
-          toast.error(`Missing valid email in line: "${line}"`);
-          return;
-        }
-        emailVal = parts[emailIdx];
-        nameVal = parts.filter((_, idx) => idx !== emailIdx).join(" ");
-      } else if (parts.length === 1 && parts[0].includes("@")) {
-        emailVal = parts[0];
-        const prefix = emailVal.split("@")[0].replace(/[._-]+/g, " ").trim();
-        nameVal = prefix
-          ? prefix.replace(/\b\w/g, (ch) => ch.toUpperCase())
-          : "Staff Member";
-      } else {
-        toast.error(`Could not parse line: "${line}". Use "Full Name, email@school.edu".`);
+    try {
+      const text = await file.text();
+      const rawLines = text
+        .replace(/^\uFEFF/, "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (rawLines.length === 0) {
+        toast.error("The uploaded CSV file is empty.");
         return;
       }
-      if (nameVal.length < 2) {
-        nameVal = `${nameVal} Staff`.trim();
+
+      const firstCols = parseCsvRow(rawLines[0]).map((c) => c.toLowerCase());
+      const hasHeader =
+        firstCols.includes("email") ||
+        firstCols.includes("full_name") ||
+        firstCols.includes("name");
+
+      const emailIdx = hasHeader
+        ? firstCols.findIndex((c) => c === "email" || c === "email_address")
+        : -1;
+      const nameIdx = hasHeader
+        ? firstCols.findIndex((c) => c === "full_name" || c === "name")
+        : -1;
+      const roleIdx = hasHeader
+        ? firstCols.findIndex((c) => c === "role")
+        : -1;
+
+      const dataLines = hasHeader ? rawLines.slice(1) : rawLines;
+      const parsed: Array<{
+        email: string;
+        full_name: string;
+        role: "teacher" | "school_admin";
+      }> = [];
+
+      for (const line of dataLines) {
+        const cols = parseCsvRow(line);
+        let emailVal = "";
+        let nameVal = "";
+        let roleVal: "teacher" | "school_admin" = bulkStaffRole;
+
+        if (hasHeader && emailIdx !== -1) {
+          emailVal = (cols[emailIdx] || "").trim();
+          nameVal = nameIdx !== -1 ? (cols[nameIdx] || "").trim() : "";
+          const rawRole = roleIdx !== -1 ? (cols[roleIdx] || "").trim().toLowerCase() : "";
+          if (rawRole === "school_admin" || rawRole === "admin") {
+            roleVal = "school_admin";
+          } else if (rawRole === "teacher") {
+            roleVal = "teacher";
+          }
+        } else {
+          const detectedEmailIdx = cols.findIndex((c) => c.includes("@"));
+          if (detectedEmailIdx === -1) continue;
+          emailVal = cols[detectedEmailIdx];
+          nameVal = cols.filter((_, idx) => idx !== detectedEmailIdx && idx < 2).join(" ");
+        }
+
+        if (!emailVal || !emailVal.includes("@")) continue;
+        if (!nameVal) {
+          const prefix = emailVal.split("@")[0].replace(/[._-]+/g, " ").trim();
+          nameVal = prefix
+            ? prefix.replace(/\b\w/g, (ch) => ch.toUpperCase())
+            : "Staff Member";
+        }
+        if (nameVal.length < 2) {
+          nameVal = `${nameVal} Staff`.trim();
+        }
+        parsed.push({ email: emailVal, full_name: nameVal, role: roleVal });
       }
-      items.push({ email: emailVal, full_name: nameVal, role: bulkStaffRole });
+
+      if (parsed.length === 0) {
+        toast.error(
+          "No valid staff rows found. Download the sample CSV to check the format."
+        );
+        return;
+      }
+
+      setBulkStaffFile(file);
+      setBulkStaffItems(parsed);
+      toast.success(`Loaded ${parsed.length} staff row${parsed.length === 1 ? "" : "s"} from CSV.`);
+    } catch {
+      toast.error("Could not read the uploaded CSV file.");
     }
-    bulkStaffInviteMutation.mutate(items);
+  };
+
+  const handleBulkStaffSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (bulkStaffItems.length === 0) {
+      toast.error("Upload a CSV file first.");
+      return;
+    }
+    bulkStaffInviteMutation.mutate(bulkStaffItems);
   };
 
   const createCodeMutation = useMutation({
@@ -892,8 +991,23 @@ export default function SchoolUsersPage() {
                     </form>
                   ) : (
                     <form onSubmit={handleBulkStaffSubmit} className="space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs text-muted-foreground">
+                          Upload a CSV with <span className="font-mono">full_name, email, role</span>.
+                        </p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={downloadStaffInviteSampleCsv}
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Sample CSV
+                        </Button>
+                      </div>
+
                       <div className="space-y-1.5">
-                        <Label htmlFor="bulk-si-role">Role for all rows</Label>
+                        <Label htmlFor="bulk-si-role">Default role (when CSV omits role)</Label>
                         <SelectField
                           id="bulk-si-role"
                           value={bulkStaffRole}
@@ -905,28 +1019,83 @@ export default function SchoolUsersPage() {
                           <option value="school_admin">School Admin</option>
                         </SelectField>
                       </div>
+
                       <div className="space-y-1.5">
-                        <Label htmlFor="bulk-si-lines">
-                          Staff list (one per line: Full Name, email)
-                        </Label>
-                        <Textarea
-                          id="bulk-si-lines"
-                          rows={6}
-                          placeholder={
-                            "Mr. Chidi Eze, chidi@school.edu\nMrs. Ada Obi, ada@school.edu\nphysics@school.edu"
-                          }
-                          value={bulkStaffText}
-                          onChange={(e) => setBulkStaffText(e.target.value)}
-                          className="font-mono text-xs"
-                        />
+                        <Label htmlFor="bulk-si-csv">Staff CSV document</Label>
+                        <label
+                          htmlFor="bulk-si-csv"
+                          className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/30 px-4 py-6 text-center transition-colors hover:border-primary/50 hover:bg-muted/50"
+                        >
+                          <Upload className="h-5 w-5 text-primary" />
+                          <span className="mt-2 text-xs font-semibold text-foreground">
+                            {bulkStaffFile
+                              ? bulkStaffFile.name
+                              : "Click to upload staff CSV (.csv)"}
+                          </span>
+                          <span className="mt-0.5 text-[11px] text-muted-foreground">
+                            Columns: full_name, email, role (optional)
+                          </span>
+                          <input
+                            id="bulk-si-csv"
+                            type="file"
+                            accept=".csv,text/csv"
+                            className="sr-only"
+                            onChange={(e) =>
+                              handleBulkStaffCsvSelected(e.target.files?.[0] || null)
+                            }
+                          />
+                        </label>
                       </div>
-                      <Button type="submit" disabled={bulkStaffInviteMutation.isPending}>
+
+                      {bulkStaffItems.length > 0 && (
+                        <div className="rounded-xl border border-primary/25 bg-primary/5 p-3 text-xs">
+                          <div className="flex items-center justify-between">
+                            <p className="font-semibold text-foreground">
+                              Ready to invite {bulkStaffItems.length} staff member
+                              {bulkStaffItems.length === 1 ? "" : "s"}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBulkStaffFile(null);
+                                setBulkStaffItems([]);
+                              }}
+                              className="text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          </div>
+                          <ul className="mt-1.5 space-y-0.5 text-muted-foreground">
+                            {bulkStaffItems.slice(0, 4).map((item, idx) => (
+                              <li key={`${item.email}-${idx}`} className="truncate">
+                                {item.full_name} ·{" "}
+                                <span className="font-mono">{item.email}</span> (
+                                {item.role})
+                              </li>
+                            ))}
+                            {bulkStaffItems.length > 4 && (
+                              <li className="text-[11px] italic">
+                                + {bulkStaffItems.length - 4} more…
+                              </li>
+                            )}
+                          </ul>
+                        </div>
+                      )}
+
+                      <Button
+                        type="submit"
+                        disabled={
+                          bulkStaffItems.length === 0 ||
+                          bulkStaffInviteMutation.isPending
+                        }
+                      >
                         {bulkStaffInviteMutation.isPending ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
                         ) : (
                           <Mail className="h-4 w-4" />
                         )}
                         Send Bulk Invitations
+                        {bulkStaffItems.length > 0 ? ` (${bulkStaffItems.length})` : ""}
                       </Button>
 
                       {bulkSkipped.length > 0 && (

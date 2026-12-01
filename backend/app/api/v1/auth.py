@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, Response, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import (
@@ -10,6 +11,8 @@ from app.api.deps import (
 )
 from app.core.config import Settings
 from app.db.session import get_db
+from app.models.academic import Enrollment
+from app.models.registration import StudentRegistrationRequest
 from app.schemas.auth import (
     ChangePasswordRequest,
     ForgotPasswordRequest,
@@ -35,15 +38,53 @@ from app.services.email import EmailProvider
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+def _resolve_student_class_meta(
+    db: Session, *, user_id, school_id
+) -> tuple[object | None, str | None, str | None]:
+    enrollment = db.scalar(
+        select(Enrollment)
+        .where(
+            Enrollment.school_id == school_id,
+            Enrollment.student_user_id == user_id,
+            Enrollment.status == "active",
+        )
+        .order_by(Enrollment.effective_from.desc(), Enrollment.created_at.desc())
+        .limit(1)
+    )
+    if enrollment is not None and enrollment.class_group is not None:
+        cg = enrollment.class_group
+        yl = cg.year_level
+        return cg.id, cg.name, (yl.name if yl is not None else None)
+
+    reg_req = db.scalar(
+        select(StudentRegistrationRequest)
+        .where(
+            StudentRegistrationRequest.school_id == school_id,
+            StudentRegistrationRequest.user_id == user_id,
+        )
+        .order_by(StudentRegistrationRequest.created_at.desc())
+        .limit(1)
+    )
+    if reg_req is not None and reg_req.class_group is not None:
+        cg = reg_req.class_group
+        yl = cg.year_level
+        return cg.id, cg.name, (yl.name if yl is not None else None)
+
+    return None, None, None
+
+
 def _build_user_profile(db: Session, user) -> UserProfile:
     memberships = get_user_memberships(db, user_id=user.id)
-    return UserProfile(
-        id=user.id,
-        email=user.email,
-        full_name=user.full_name,
-        is_platform_admin=user.is_platform_admin,
-        is_active=user.is_active,
-        memberships=[
+    summaries: list[MembershipSummary] = []
+    for m in memberships:
+        cg_id = None
+        cg_name = None
+        yl_name = None
+        if m.role == "student":
+            cg_id, cg_name, yl_name = _resolve_student_class_meta(
+                db, user_id=user.id, school_id=m.school_id
+            )
+        summaries.append(
             MembershipSummary(
                 id=m.id,
                 school_id=m.school_id,
@@ -51,9 +92,18 @@ def _build_user_profile(db: Session, user) -> UserProfile:
                 school_slug=m.school.slug if m.school else None,
                 role=m.role,
                 status=m.status,
+                class_group_id=cg_id,
+                class_group_name=cg_name,
+                year_level_name=yl_name,
             )
-            for m in memberships
-        ],
+        )
+    return UserProfile(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        is_platform_admin=user.is_platform_admin,
+        is_active=user.is_active,
+        memberships=summaries,
     )
 
 

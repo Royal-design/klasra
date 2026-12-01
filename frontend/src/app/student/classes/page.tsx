@@ -285,17 +285,28 @@ export default function StudentClassesPage() {
         />
       ) : (
         <div className="space-y-6">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-              Student Classroom
-            </p>
-            <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-foreground">
-              My Classes
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Watch lesson videos, download study materials, submit assignments, and
-              take quizzes or exams.
-            </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                Student Classroom
+              </p>
+              <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-foreground">
+                My Classes
+              </h1>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Watch lesson videos, download study materials, submit assignments, and
+                take quizzes or exams.
+              </p>
+            </div>
+            {activeMembership?.class_group_name && (
+              <Badge variant="default" className="w-fit px-3 py-1 text-xs">
+                Class:{" "}
+                {activeMembership.year_level_name
+                  ? `${activeMembership.year_level_name} — `
+                  : ""}
+                {activeMembership.class_group_name}
+              </Badge>
+            )}
           </div>
 
           {offeringsQuery.isLoading ? (
@@ -303,8 +314,20 @@ export default function StudentClassesPage() {
           ) : offerings.length === 0 ? (
             <EmptyState
               icon={BookOpen}
-              title="No active classes yet"
-              description="Once your school administrator enrolls you in a class group with active subject offerings, they will appear here."
+              title={
+                activeMembership?.class_group_name
+                  ? `Enrolled in ${
+                      activeMembership.year_level_name
+                        ? `${activeMembership.year_level_name} — `
+                        : ""
+                    }${activeMembership.class_group_name}`
+                  : "No active classes yet"
+              }
+              description={
+                activeMembership?.class_group_name
+                  ? "Your class is active, and your subjects will appear here as soon as your school creates subject offerings for this class."
+                  : "Once your school administrator enrolls you in a class group with active subject offerings, they will appear here."
+              }
             />
           ) : (
             <>

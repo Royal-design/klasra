@@ -3,11 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { ArrowRight, KeyRound } from "lucide-react";
+import { ArrowRight, KeyRound, LayoutDashboard, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProductPreview } from "@/components/landing/product-preview";
+import { useAuth } from "@/lib/auth-context";
 
 export function LandingHero() {
+  const { user } = useAuth();
   return (
     <section className="relative overflow-hidden border-b border-border bg-background">
       {/* Architectural Campus Backdrop (Upper Hero Canvas) */}
@@ -48,23 +50,48 @@ export function LandingHero() {
           </p>
 
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-            <Button size="lg" asChild>
-              <Link href="/login">
-                Sign In to Your School
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </Button>
-            <Button
-              size="lg"
-              variant="outline"
-              asChild
-              className="bg-card/80 backdrop-blur-xs"
-            >
-              <Link href="/register/student">
-                <KeyRound className="h-4 w-4 text-muted-foreground" />
-                Register with School Code
-              </Link>
-            </Button>
+            {user ? (
+              <>
+                <Button size="lg" asChild>
+                  <Link href="/dashboard">
+                    <LayoutDashboard className="h-4 w-4" />
+                    Go to Dashboard
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </Button>
+                <Button
+                  size="lg"
+                  variant="outline"
+                  asChild
+                  className="bg-card/80 backdrop-blur-xs"
+                >
+                  <Link href="/settings">
+                    <Settings className="h-4 w-4 text-muted-foreground" />
+                    Account Settings
+                  </Link>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button size="lg" asChild>
+                  <Link href="/login">
+                    Sign In to Your School
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </Button>
+                <Button
+                  size="lg"
+                  variant="outline"
+                  asChild
+                  className="bg-card/80 backdrop-blur-xs"
+                >
+                  <Link href="/register/student">
+                    <KeyRound className="h-4 w-4 text-muted-foreground" />
+                    Register with School Code
+                  </Link>
+                </Button>
+              </>
+            )}
           </div>
         </motion.div>
 
