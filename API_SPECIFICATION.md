@@ -165,9 +165,12 @@ Teachers cannot self-register via open cohort codes. Instead, School Admins send
 
 | Method | Path | Access | CSRF Required | Description |
 | --- | --- | --- | --- | --- |
-| `POST` | `/api/v1/schools/{school_id}/staff-invitations` | School Admin | Yes | Create a single-use hashed staff invitation (`teacher` or `school_admin`), enforce `AUTH-03`, email activation link via Resend (audited). |
-| `GET` | `/api/v1/schools/{school_id}/staff-invitations` | School Admin | No | List staff invitations for `{school_id}` (paginated, `?q=`). |
-| `POST` | `/api/v1/staff-invitations/accept` | Public (strict rate limit) | No | Accept single-use staff invitation, set password (or verify existing account password), activate school membership (audited). |
+| `POST` | `/api/v1/schools/{school_id}/staff-invitations` | School Admin | Yes | Create a single-use hashed staff invitation (`teacher` or `school_admin`) with optional pre-assigned `subject_offering_ids` (validated in school), enforce `AUTH-03`, and email activation link (audited). |
+| `POST` | `/api/v1/schools/{school_id}/staff-invitations/bulk` | School Admin | Yes | Send multiple staff email invitations in one batch (skips duplicates and conflicting memberships cleanly, returns `created_count`, `skipped_count`, `items`, and `skipped`). |
+| `GET` | `/api/v1/schools/{school_id}/staff-invitations` | School Admin | No | List staff invitations for `{school_id}` (paginated, `?q=`, includes `subject_offering_ids`). |
+| `POST` | `/api/v1/schools/{school_id}/staff-invitations/{invitation_id}/resend` | School Admin | Yes | Rotate token, extend expiry, and resend a `pending` or `expired` staff invitation email (audited). |
+| `DELETE` | `/api/v1/schools/{school_id}/staff-invitations/{invitation_id}` | School Admin | Yes | Revoke a `pending` or `expired` staff invitation (audited). |
+| `POST` | `/api/v1/staff-invitations/accept` | Public (strict rate limit) | No | Accept single-use staff invitation, set password (or verify existing account password), activate school membership, and auto-attach pre-assigned subject offerings (`assigned_offerings_count`; audited). |
 
 ### Parent/Guardian Multi-School Linking (Slice 5 — `AUTH-04`, `AUTH-06`)
 

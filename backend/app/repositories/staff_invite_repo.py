@@ -14,6 +14,17 @@ def get_by_token_hash(db: Session, *, token_hash: str) -> StaffInvitation | None
     )
 
 
+def get_by_id_for_school(
+    db: Session, *, school_id: uuid.UUID, invitation_id: uuid.UUID
+) -> StaffInvitation | None:
+    return db.scalar(
+        select(StaffInvitation).where(
+            StaffInvitation.school_id == school_id,
+            StaffInvitation.id == invitation_id,
+        )
+    )
+
+
 def revoke_pending_for_email_in_school(
     db: Session, *, school_id: uuid.UUID, email: str, revoked_at: datetime
 ) -> None:

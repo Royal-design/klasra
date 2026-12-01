@@ -12,6 +12,7 @@ import {
   Loader2,
   Mail,
   Plus,
+  RefreshCw,
   Search,
   Shield,
   Trash2,
@@ -32,9 +33,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PaginationBar } from "@/components/ui/pagination-bar";
 import { SelectField } from "@/components/ui/select-field";
+import { Textarea } from "@/components/ui/textarea";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import type {
+  BulkStaffInviteResponse,
   BulkStudentRegistrationApproveResponse,
   ClassGroup,
   ImportCommitResponse,
@@ -44,6 +47,7 @@ import type {
   SchoolUser,
   StaffInvitation,
   StudentRegistrationRequest,
+  SubjectOffering,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { extractFieldErrors } from "@/lib/validation";
@@ -93,9 +97,14 @@ export default function SchoolUsersPage() {
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
 
   // Staff invite form
+  const [inviteMode, setInviteMode] = React.useState<"single" | "bulk">("single");
   const [inviteName, setInviteName] = React.useState("");
   const [inviteEmail, setInviteEmail] = React.useState("");
   const [inviteRole, setInviteRole] = React.useState<"teacher" | "school_admin">("teacher");
+  const [inviteOfferingIds, setInviteOfferingIds] = React.useState<string[]>([]);
+  const [bulkStaffText, setBulkStaffText] = React.useState("");
+  const [bulkStaffRole, setBulkStaffRole] = React.useState<"teacher" | "school_admin">("teacher");
+  const [bulkSkipped, setBulkSkipped] = React.useState<Array<{ email: string; reason: string }>>([]);
 
   // Cohort code state
   const [codeLabel, setCodeLabel] = React.useState("2026 Intake");
@@ -131,6 +140,14 @@ export default function SchoolUsersPage() {
     queryFn: () => apiRequest(`/schools/${schoolId}/staff-invitations?page_size=50`),
     enabled: enabled && tab === "staff-invites",
   });
+
+  const activeOfferingsQuery = useQuery<PaginatedResponse<SubjectOffering>>({
+    queryKey: ["school", schoolId, "subject-offerings", "active"],
+    queryFn: () =>
+      apiRequest(`/schools/${schoolId}/subject-offerings?status=active&page_size=100`),
+    enabled: enabled && tab === "staff-invites",
+  });
+  const activeOfferings = activeOfferingsQuery.data?.items || [];
 
   const registrationsQuery = useQuery<PaginatedResponse<StudentRegistrationRequest>>({
     queryKey: ["school", schoolId, "registrations"],
@@ -225,18 +242,124 @@ export default function SchoolUsersPage() {
           full_name: inviteName,
           email: inviteEmail,
           role: inviteRole,
+          subject_offering_ids:
+            inviteRole === "teacher" ? inviteOfferingIds : [],
         }),
       }),
     onSuccess: () => {
       toast.success("Staff invitation sent by email.");
       setInviteName("");
       setInviteEmail("");
+      setInviteOfferingIds([]);
       queryClient.invalidateQueries({ queryKey: ["school", schoolId, "staff-invitations"] });
     },
     onError: (err) => {
       toast.error(err instanceof ApiClientError ? err.message : "Could not send invite.");
     },
   });
+
+  const bulkStaffInviteMutation = useMutation({
+    mutationFn: (
+      items: Array<{ email: string; full_name: string; role: "teacher" | "school_admin" }>
+    ) =>
+      apiRequest<BulkStaffInviteResponse>(
+        `/schools/${schoolId}/staff-invitations/bulk`,
+        {
+          method: "POST",
+          body: JSON.stringify({ items }),
+        }
+      ),
+    onSuccess: (res) => {
+      toast.success(
+        `Sent ${res.created_count} staff invitation${res.created_count === 1 ? "" : "s"}${
+          res.skipped_count > 0 ? ` (${res.skipped_count} skipped)` : ""
+        }.`
+      );
+      setBulkSkipped(res.skipped);
+      if (res.created_count > 0) {
+        setBulkStaffText("");
+      }
+      queryClient.invalidateQueries({ queryKey: ["school", schoolId, "staff-invitations"] });
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof ApiClientError ? err.message : "Bulk staff invite failed."
+      );
+    },
+  });
+
+  const resendStaffInviteMutation = useMutation({
+    mutationFn: (invitationId: string) =>
+      apiRequest(`/schools/${schoolId}/staff-invitations/${invitationId}/resend`, {
+        method: "POST",
+      }),
+    onSuccess: () => {
+      toast.success("Fresh invitation link resent.");
+      queryClient.invalidateQueries({ queryKey: ["school", schoolId, "staff-invitations"] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiClientError ? err.message : "Could not resend invite.");
+    },
+  });
+
+  const revokeStaffInviteMutation = useMutation({
+    mutationFn: (invitationId: string) =>
+      apiRequest(`/schools/${schoolId}/staff-invitations/${invitationId}`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      toast.success("Staff invitation revoked.");
+      queryClient.invalidateQueries({ queryKey: ["school", schoolId, "staff-invitations"] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof ApiClientError ? err.message : "Could not revoke invite.");
+    },
+  });
+
+  const handleBulkStaffSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const lines = bulkStaffText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length === 0) {
+      toast.error("Enter at least one staff member (Name, email@school.edu).");
+      return;
+    }
+    const items: Array<{
+      email: string;
+      full_name: string;
+      role: "teacher" | "school_admin";
+    }> = [];
+    for (const line of lines) {
+      const parts = line.split(/[,\t;]+/).map((p) => p.trim()).filter(Boolean);
+      let emailVal = "";
+      let nameVal = "";
+      if (parts.length >= 2) {
+        const emailIdx = parts.findIndex((p) => p.includes("@"));
+        if (emailIdx === -1) {
+          toast.error(`Missing valid email in line: "${line}"`);
+          return;
+        }
+        emailVal = parts[emailIdx];
+        nameVal = parts.filter((_, idx) => idx !== emailIdx).join(" ");
+      } else if (parts.length === 1 && parts[0].includes("@")) {
+        emailVal = parts[0];
+        const prefix = emailVal.split("@")[0].replace(/[._-]+/g, " ").trim();
+        nameVal = prefix
+          ? prefix.replace(/\b\w/g, (ch) => ch.toUpperCase())
+          : "Staff Member";
+      } else {
+        toast.error(`Could not parse line: "${line}". Use "Full Name, email@school.edu".`);
+        return;
+      }
+      if (nameVal.length < 2) {
+        nameVal = `${nameVal} Staff`.trim();
+      }
+      items.push({ email: emailVal, full_name: nameVal, role: bulkStaffRole });
+    }
+    bulkStaffInviteMutation.mutate(items);
+  };
 
   const createCodeMutation = useMutation({
     mutationFn: () =>
@@ -632,60 +755,204 @@ export default function SchoolUsersPage() {
           {tab === "staff-invites" && (
             <div className="grid gap-6 lg:grid-cols-12">
               <Card className="lg:col-span-5">
-                <CardHeader>
-                  <CardTitle className="text-base">Invite Staff by Email</CardTitle>
+                <CardHeader className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-base">Invite Staff by Email</CardTitle>
+                    <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setInviteMode("single")}
+                        className={cn(
+                          "rounded-md px-2.5 py-1 font-medium cursor-pointer transition-colors",
+                          inviteMode === "single"
+                            ? "bg-primary text-primary-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        Single
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInviteMode("bulk")}
+                        className={cn(
+                          "rounded-md px-2.5 py-1 font-medium cursor-pointer transition-colors",
+                          inviteMode === "bulk"
+                            ? "bg-primary text-primary-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        Bulk
+                      </button>
+                    </div>
+                  </div>
                 </CardHeader>
                 <CardContent>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      sendStaffInviteMutation.mutate();
-                    }}
-                    className="space-y-4"
-                  >
-                    <div className="space-y-1.5">
-                      <Label htmlFor="si-name">Full name</Label>
-                      <Input
-                        id="si-name"
-                        required
-                        value={inviteName}
-                        onChange={(e) => setInviteName(e.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="si-email">Email address</Label>
-                      <Input
-                        id="si-email"
-                        type="email"
-                        required
-                        value={inviteEmail}
-                        onChange={(e) => setInviteEmail(e.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="si-role">Role</Label>
-                      <SelectField
-                        id="si-role"
-                        value={inviteRole}
-                        onChange={(e) =>
-                          setInviteRole(e.target.value as "teacher" | "school_admin")
-                        }
-                      >
-                        <option value="teacher">Teacher</option>
-                        <option value="school_admin">School Admin</option>
-                      </SelectField>
-                    </div>
-                    <Button type="submit" disabled={sendStaffInviteMutation.isPending}>
-                      <Mail className="h-4 w-4" />
-                      Send Activation Email
-                    </Button>
-                  </form>
+                  {inviteMode === "single" ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        sendStaffInviteMutation.mutate();
+                      }}
+                      className="space-y-4"
+                    >
+                      <div className="space-y-1.5">
+                        <Label htmlFor="si-name">Full name</Label>
+                        <Input
+                          id="si-name"
+                          required
+                          placeholder="e.g. Mr. Chidi Eze"
+                          value={inviteName}
+                          onChange={(e) => setInviteName(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="si-email">Email address</Label>
+                        <Input
+                          id="si-email"
+                          type="email"
+                          required
+                          placeholder="teacher@school.edu"
+                          value={inviteEmail}
+                          onChange={(e) => setInviteEmail(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="si-role">Role</Label>
+                        <SelectField
+                          id="si-role"
+                          value={inviteRole}
+                          onChange={(e) =>
+                            setInviteRole(e.target.value as "teacher" | "school_admin")
+                          }
+                        >
+                          <option value="teacher">Teacher</option>
+                          <option value="school_admin">School Admin</option>
+                        </SelectField>
+                      </div>
+
+                      {inviteRole === "teacher" && activeOfferings.length > 0 && (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <Label>Pre-assign subject offerings (optional)</Label>
+                            {inviteOfferingIds.length > 0 && (
+                              <span className="text-[11px] font-semibold text-primary">
+                                {inviteOfferingIds.length} selected
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-muted-foreground">
+                            Selected classes will automatically appear on the teacher&apos;s
+                            dashboard the moment they accept their invite.
+                          </p>
+                          <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-xl border border-border bg-muted/30 p-2.5">
+                            {activeOfferings.map((off) => {
+                              const checked = inviteOfferingIds.includes(off.id);
+                              return (
+                                <label
+                                  key={off.id}
+                                  className={cn(
+                                    "flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs cursor-pointer transition-colors",
+                                    checked
+                                      ? "bg-primary/10 text-foreground font-medium"
+                                      : "text-muted-foreground hover:bg-muted/60"
+                                  )}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) =>
+                                      setInviteOfferingIds((prev) =>
+                                        e.target.checked
+                                          ? [...prev, off.id]
+                                          : prev.filter((id) => id !== off.id)
+                                      )
+                                    }
+                                    className="h-3.5 w-3.5 rounded border-border accent-primary"
+                                  />
+                                  <span className="truncate">
+                                    {off.subject_code} · {off.subject_name} —{" "}
+                                    {off.year_level_name ? `${off.year_level_name} ` : ""}
+                                    {off.class_group_name}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      <Button type="submit" disabled={sendStaffInviteMutation.isPending}>
+                        {sendStaffInviteMutation.isPending ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Mail className="h-4 w-4" />
+                        )}
+                        Send Activation Email
+                      </Button>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleBulkStaffSubmit} className="space-y-4">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="bulk-si-role">Role for all rows</Label>
+                        <SelectField
+                          id="bulk-si-role"
+                          value={bulkStaffRole}
+                          onChange={(e) =>
+                            setBulkStaffRole(e.target.value as "teacher" | "school_admin")
+                          }
+                        >
+                          <option value="teacher">Teacher</option>
+                          <option value="school_admin">School Admin</option>
+                        </SelectField>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="bulk-si-lines">
+                          Staff list (one per line: Full Name, email)
+                        </Label>
+                        <Textarea
+                          id="bulk-si-lines"
+                          rows={6}
+                          placeholder={
+                            "Mr. Chidi Eze, chidi@school.edu\nMrs. Ada Obi, ada@school.edu\nphysics@school.edu"
+                          }
+                          value={bulkStaffText}
+                          onChange={(e) => setBulkStaffText(e.target.value)}
+                          className="font-mono text-xs"
+                        />
+                      </div>
+                      <Button type="submit" disabled={bulkStaffInviteMutation.isPending}>
+                        {bulkStaffInviteMutation.isPending ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Mail className="h-4 w-4" />
+                        )}
+                        Send Bulk Invitations
+                      </Button>
+
+                      {bulkSkipped.length > 0 && (
+                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+                          <p className="font-semibold text-foreground">
+                            Skipped ({bulkSkipped.length}):
+                          </p>
+                          <ul className="mt-1 space-y-0.5 text-muted-foreground">
+                            {bulkSkipped.map((s, idx) => (
+                              <li key={`${s.email}-${idx}`}>
+                                <span className="font-mono">{s.email}</span> — {s.reason}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </form>
+                  )}
                 </CardContent>
               </Card>
 
               <Card className="lg:col-span-7">
                 <CardHeader>
-                  <CardTitle className="text-base">Sent Invitations</CardTitle>
+                  <CardTitle className="text-base">
+                    Sent Invitations ({(staffInvitesQuery.data?.items || []).length})
+                  </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2.5">
                   {(staffInvitesQuery.data?.items || []).length === 0 ? (
@@ -695,26 +962,76 @@ export default function SchoolUsersPage() {
                       description="Invite teachers or administrators so they can set their own password securely."
                     />
                   ) : (
-                    (staffInvitesQuery.data?.items || []).map((inv) => (
-                      <div
-                        key={inv.id}
-                        className="flex items-center justify-between rounded-xl border border-border bg-muted/40 px-4 py-3"
-                      >
-                        <div>
-                          <p className="text-sm font-semibold text-foreground">
-                            {inv.full_name}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {inv.email} · <span className="font-mono">{inv.role}</span>
-                          </p>
-                        </div>
-                        <Badge
-                          variant={inv.status === "accepted" ? "success" : "accent"}
+                    (staffInvitesQuery.data?.items || []).map((inv) => {
+                      const canManage =
+                        inv.status === "pending" || inv.status === "expired";
+                      const preAssignedCount = inv.subject_offering_ids?.length || 0;
+                      return (
+                        <div
+                          key={inv.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3"
                         >
-                          {inv.status}
-                        </Badge>
-                      </div>
-                    ))
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-semibold text-foreground">
+                                {inv.full_name}
+                              </p>
+                              {preAssignedCount > 0 && (
+                                <Badge variant="outline" className="text-[11px]">
+                                  {preAssignedCount} offering
+                                  {preAssignedCount === 1 ? "" : "s"} pre-assigned
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              {inv.email} · <span className="font-mono">{inv.role}</span>
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Badge
+                              variant={
+                                inv.status === "accepted"
+                                  ? "success"
+                                  : inv.status === "pending"
+                                  ? "accent"
+                                  : "outline"
+                              }
+                            >
+                              {inv.status}
+                            </Badge>
+                            {canManage && (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={resendStaffInviteMutation.isPending}
+                                  onClick={() =>
+                                    resendStaffInviteMutation.mutate(inv.id)
+                                  }
+                                >
+                                  <RefreshCw className="h-3.5 w-3.5" />
+                                  Resend
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="text-muted-foreground hover:text-destructive"
+                                  disabled={revokeStaffInviteMutation.isPending}
+                                  onClick={() =>
+                                    revokeStaffInviteMutation.mutate(inv.id)
+                                  }
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  Revoke
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
                   )}
                 </CardContent>
               </Card>

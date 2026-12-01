@@ -175,9 +175,18 @@ export interface StaffInvitation {
   full_name: string;
   role: string;
   status: string;
+  subject_offering_ids?: string[];
   expires_at: string;
   accepted_at: string | null;
+  revoked_at?: string | null;
   created_at: string;
+}
+
+export interface BulkStaffInviteResponse {
+  created_count: number;
+  skipped_count: number;
+  items: StaffInvitation[];
+  skipped: Array<{ email: string; reason: string }>;
 }
 
 export interface StudentRegistrationRequest {
