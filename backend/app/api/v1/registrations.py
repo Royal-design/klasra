@@ -19,6 +19,8 @@ from app.schemas.pagination import (
     get_pagination_params,
 )
 from app.schemas.registration import (
+    BulkStudentRegistrationApproveRequest,
+    BulkStudentRegistrationApproveResponse,
     RegistrationCodeCreateRequest,
     RegistrationCodeCreateResponse,
     StudentEmailInviteCreateRequest,
@@ -36,7 +38,16 @@ router = APIRouter(tags=["registrations"])
 require_school_admin = require_school_role({"school_admin"})
 
 
+def _class_group_meta(obj) -> tuple[str | None, str | None]:
+    cg = getattr(obj, "class_group", None)
+    if cg is None:
+        return None, None
+    yl = getattr(cg, "year_level", None)
+    return cg.name, (yl.name if yl is not None else None)
+
+
 def _to_registration_response(reg_request, user) -> StudentRegistrationResponse:
+    class_group_name, year_level_name = _class_group_meta(reg_request)
     return StudentRegistrationResponse(
         id=reg_request.id,
         school_id=reg_request.school_id,
@@ -45,6 +56,9 @@ def _to_registration_response(reg_request, user) -> StudentRegistrationResponse:
         email=user.email,
         full_name=user.full_name,
         status=reg_request.status,
+        class_group_id=reg_request.class_group_id,
+        class_group_name=class_group_name,
+        year_level_name=year_level_name,
         student_reference=reg_request.student_reference,
         decision_notes=reg_request.decision_notes,
         reviewed_by_user_id=reg_request.reviewed_by_user_id,
@@ -87,12 +101,16 @@ def create_registration_code_endpoint(
         payload=payload,
         actor_user_id=school_auth.user.id,
     )
+    class_group_name, year_level_name = _class_group_meta(invite)
     return RegistrationCodeCreateResponse(
         id=invite.id,
         school_id=invite.school_id,
         invite_type=invite.invite_type,
         code=raw_code,
         label=invite.label,
+        class_group_id=invite.class_group_id,
+        class_group_name=class_group_name,
+        year_level_name=year_level_name,
         max_uses=invite.max_uses,
         expires_at=invite.expires_at,
     )
@@ -120,12 +138,16 @@ def create_student_email_invite_endpoint(
         email_provider=email_provider,
     )
     assert invite.invited_email is not None
+    class_group_name, year_level_name = _class_group_meta(invite)
     return StudentEmailInviteCreateResponse(
         id=invite.id,
         school_id=invite.school_id,
         invite_type=invite.invite_type,
         invited_email=invite.invited_email,
         label=invite.label,
+        class_group_id=invite.class_group_id,
+        class_group_name=class_group_name,
+        year_level_name=year_level_name,
         expires_at=invite.expires_at,
     )
 
@@ -178,6 +200,34 @@ def approve_student_registration_endpoint(
         email_provider=email_provider,
     )
     return _to_registration_response(reg_request, user)
+
+
+@router.post(
+    "/schools/{school_id}/registrations/students/bulk-approve",
+    response_model=BulkStudentRegistrationApproveResponse,
+    summary="Approve multiple pending student registrations and auto-enroll into target class groups",
+)
+def bulk_approve_student_registrations_endpoint(
+    payload: BulkStudentRegistrationApproveRequest,
+    school_auth: SchoolAuthContext = Depends(require_school_admin),
+    db: Session = Depends(get_db),
+    email_provider: EmailProvider = Depends(get_email_provider),
+) -> BulkStudentRegistrationApproveResponse:
+    approved_pairs, enrolled_count, skipped_count = (
+        registration_service.bulk_approve_student_registrations(
+            db,
+            school_id=school_auth.school.id,
+            payload=payload,
+            actor_user_id=school_auth.user.id,
+            email_provider=email_provider,
+        )
+    )
+    return BulkStudentRegistrationApproveResponse(
+        approved_count=len(approved_pairs),
+        enrolled_count=enrolled_count,
+        skipped_count=skipped_count,
+        items=[_to_registration_response(req, user) for req, user in approved_pairs],
+    )
 
 
 @router.post(

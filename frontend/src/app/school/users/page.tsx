@@ -8,6 +8,7 @@ import {
   Download,
   FileSpreadsheet,
   KeyRound,
+  Link2,
   Loader2,
   Mail,
   Plus,
@@ -34,6 +35,8 @@ import { SelectField } from "@/components/ui/select-field";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import type {
+  BulkStudentRegistrationApproveResponse,
+  ClassGroup,
   ImportCommitResponse,
   ImportValidationResponse,
   PaginatedResponse,
@@ -96,7 +99,13 @@ export default function SchoolUsersPage() {
 
   // Cohort code state
   const [codeLabel, setCodeLabel] = React.useState("2026 Intake");
+  const [codeClassGroupId, setCodeClassGroupId] = React.useState("");
   const [generatedCode, setGeneratedCode] = React.useState<RegistrationCodeResponse | null>(null);
+
+  // Registration approval & bulk enroll state
+  const [rowClassOverrides, setRowClassOverrides] = React.useState<Record<string, string>>({});
+  const [selectedReqIds, setSelectedReqIds] = React.useState<string[]>([]);
+  const [bulkClassGroupId, setBulkClassGroupId] = React.useState("");
 
   // Import state
   const [importFile, setImportFile] = React.useState<File | null>(null);
@@ -128,6 +137,16 @@ export default function SchoolUsersPage() {
     queryFn: () => apiRequest(`/schools/${schoolId}/registrations/students?page_size=50`),
     enabled: enabled && tab === "registrations",
   });
+
+  const classGroupsQuery = useQuery<PaginatedResponse<ClassGroup>>({
+    queryKey: ["school", schoolId, "class-groups"],
+    queryFn: () => apiRequest(`/schools/${schoolId}/class-groups?page_size=100`),
+    enabled: enabled && tab === "registrations",
+  });
+
+  const classGroups = classGroupsQuery.data?.items || [];
+  const formatClassLabel = (c: ClassGroup) =>
+    c.year_level_name ? `${c.year_level_name} — ${c.name}` : c.name;
 
   const createUserMutation = useMutation({
     mutationFn: (payload: z.infer<typeof createUserSchema>) =>
@@ -223,7 +242,12 @@ export default function SchoolUsersPage() {
     mutationFn: () =>
       apiRequest<RegistrationCodeResponse>(`/schools/${schoolId}/registrations/codes`, {
         method: "POST",
-        body: JSON.stringify({ label: codeLabel, max_uses: 100, expires_in_hours: 168 }),
+        body: JSON.stringify({
+          label: codeLabel,
+          class_group_id: codeClassGroupId || null,
+          max_uses: 100,
+          expires_in_hours: 168,
+        }),
       }),
     onSuccess: (res) => {
       setGeneratedCode(res);
@@ -235,21 +259,72 @@ export default function SchoolUsersPage() {
   });
 
   const decideRegistrationMutation = useMutation({
-    mutationFn: ({ id, decision }: { id: string; decision: "approve" | "reject" }) =>
+    mutationFn: ({
+      id,
+      decision,
+      classGroupId,
+    }: {
+      id: string;
+      decision: "approve" | "reject";
+      classGroupId?: string | null;
+    }) =>
       apiRequest(`/schools/${schoolId}/registrations/students/${id}/${decision}`, {
         method: "POST",
-        body: JSON.stringify({}),
+        body: JSON.stringify(
+          decision === "approve" && classGroupId
+            ? { class_group_id: classGroupId }
+            : {}
+        ),
       }),
     onSuccess: (_res, vars) => {
-      toast.success(`Registration ${vars.decision === "approve" ? "approved" : "rejected"}.`);
+      toast.success(
+        vars.decision === "approve"
+          ? vars.classGroupId
+            ? "Registration approved and student enrolled."
+            : "Registration approved."
+          : "Registration rejected."
+      );
       if (vars.decision === "reject") {
         setRejectTarget(null);
       }
+      setSelectedReqIds((prev) => prev.filter((x) => x !== vars.id));
       queryClient.invalidateQueries({ queryKey: ["school", schoolId, "registrations"] });
       queryClient.invalidateQueries({ queryKey: ["school", schoolId, "users"] });
+      queryClient.invalidateQueries({ queryKey: ["school", schoolId, "enrollments"] });
     },
     onError: (err) => {
       toast.error(err instanceof ApiClientError ? err.message : "Action failed.");
+    },
+  });
+
+  const bulkApproveMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<BulkStudentRegistrationApproveResponse>(
+        `/schools/${schoolId}/registrations/students/bulk-approve`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            request_ids: selectedReqIds,
+            class_group_id: bulkClassGroupId || null,
+          }),
+        }
+      ),
+    onSuccess: (res) => {
+      toast.success(
+        `Approved ${res.approved_count} student${res.approved_count === 1 ? "" : "s"}${
+          res.enrolled_count > 0 ? ` (${res.enrolled_count} auto-enrolled)` : ""
+        }.`
+      );
+      setSelectedReqIds([]);
+      setBulkClassGroupId("");
+      queryClient.invalidateQueries({ queryKey: ["school", schoolId, "registrations"] });
+      queryClient.invalidateQueries({ queryKey: ["school", schoolId, "users"] });
+      queryClient.invalidateQueries({ queryKey: ["school", schoolId, "enrollments"] });
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof ApiClientError ? err.message : "Bulk approval failed."
+      );
     },
   });
 
@@ -647,129 +722,297 @@ export default function SchoolUsersPage() {
           )}
 
           {/* Tab 3: Student Registrations & Cohort Codes */}
-          {tab === "registrations" && (
+          {tab === "registrations" && (() => {
+            const allRegs = registrationsQuery.data?.items || [];
+            const pendingRegs = allRegs.filter((r) => r.status === "pending");
+            const allPendingSelected =
+              pendingRegs.length > 0 &&
+              pendingRegs.every((r) => selectedReqIds.includes(r.id));
+
+            return (
             <div className="space-y-6">
               <Card>
                 <CardHeader>
                   <CardTitle className="text-base">
-                    Generate Student Registration Cohort Code
+                    Generate Student Registration Code &amp; Link
                   </CardTitle>
+                  <p className="text-xs text-muted-foreground">
+                    Optionally bind the code to a class group so approving students
+                    automatically enrolls them into that class in one click.
+                  </p>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="flex flex-col gap-3 sm:flex-row">
-                    <Input
-                      placeholder="Label (e.g. 2026 SS1 Intake)"
-                      value={codeLabel}
-                      onChange={(e) => setCodeLabel(e.target.value)}
-                      className="sm:max-w-xs"
-                    />
-                    <Button
-                      onClick={() => createCodeMutation.mutate()}
-                      disabled={createCodeMutation.isPending}
-                    >
-                      <KeyRound className="h-4 w-4" />
-                      Generate Code
-                    </Button>
+                  <div className="grid gap-3 sm:grid-cols-12">
+                    <div className="sm:col-span-5">
+                      <Input
+                        placeholder="Label (e.g. 2026 SS2 A Intake)"
+                        value={codeLabel}
+                        onChange={(e) => setCodeLabel(e.target.value)}
+                      />
+                    </div>
+                    <div className="sm:col-span-4">
+                      <SelectField
+                        aria-label="Target class group"
+                        value={codeClassGroupId}
+                        onChange={(e) => setCodeClassGroupId(e.target.value)}
+                      >
+                        <option value="">Any class (choose on approval)</option>
+                        {classGroups.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {formatClassLabel(c)}
+                          </option>
+                        ))}
+                      </SelectField>
+                    </div>
+                    <div className="sm:col-span-3">
+                      <Button
+                        className="w-full"
+                        onClick={() => createCodeMutation.mutate()}
+                        disabled={createCodeMutation.isPending}
+                      >
+                        <KeyRound className="h-4 w-4" />
+                        Generate Code
+                      </Button>
+                    </div>
                   </div>
 
                   {generatedCode && (
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">
                       <div>
                         <p className="text-xs font-medium text-muted-foreground">
-                          Share this code with students ({generatedCode.label})
+                          Share this code or link with students
+                          {generatedCode.label ? ` (${generatedCode.label})` : ""}
+                          {generatedCode.class_group_name
+                            ? ` · Auto-enrolls into ${
+                                generatedCode.year_level_name
+                                  ? `${generatedCode.year_level_name} — `
+                                  : ""
+                              }${generatedCode.class_group_name}`
+                            : ""}
                         </p>
                         <p className="mt-0.5 font-mono text-base font-bold text-foreground">
                           {generatedCode.code}
                         </p>
                       </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          navigator.clipboard.writeText(generatedCode.code);
-                          toast.success("Copied registration code.");
-                        }}
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                        Copy Code
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            navigator.clipboard.writeText(generatedCode.code);
+                            toast.success("Copied registration code.");
+                          }}
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          Copy Code
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            const url = `${window.location.origin}/register/student?code=${encodeURIComponent(
+                              generatedCode.code
+                            )}`;
+                            navigator.clipboard.writeText(url);
+                            toast.success("Copied shareable registration link.");
+                          }}
+                        >
+                          <Link2 className="h-3.5 w-3.5" />
+                          Copy Link
+                        </Button>
+                      </div>
                     </div>
                   )}
                 </CardContent>
               </Card>
 
               <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">
-                    Pending &amp; Reviewed Student Registrations
-                  </CardTitle>
+                <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <CardTitle className="text-base">
+                      Pending &amp; Reviewed Student Registrations ({allRegs.length})
+                    </CardTitle>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Approve individually or select multiple pending students to
+                      approve &amp; enroll in one click.
+                    </p>
+                  </div>
+                  {pendingRegs.length > 0 && (
+                    <label className="inline-flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={allPendingSelected}
+                        onChange={(e) =>
+                          setSelectedReqIds(
+                            e.target.checked ? pendingRegs.map((r) => r.id) : []
+                          )
+                        }
+                        className="h-4 w-4 rounded border-border accent-primary"
+                      />
+                      Select all pending ({pendingRegs.length})
+                    </label>
+                  )}
                 </CardHeader>
-                <CardContent className="space-y-2.5">
-                  {(registrationsQuery.data?.items || []).length === 0 ? (
+                <CardContent className="space-y-3">
+                  {selectedReqIds.length > 0 && (
+                    <div className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3 sm:flex-row sm:items-center sm:justify-between">
+                      <span className="text-xs font-semibold text-foreground">
+                        {selectedReqIds.length} pending student
+                        {selectedReqIds.length === 1 ? "" : "s"} selected
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <SelectField
+                          aria-label="Bulk enroll class group"
+                          value={bulkClassGroupId}
+                          onChange={(e) => setBulkClassGroupId(e.target.value)}
+                          className="h-9 min-w-[200px] text-xs"
+                        >
+                          <option value="">Use each student&apos;s invite class</option>
+                          {classGroups.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              Enroll all into: {formatClassLabel(c)}
+                            </option>
+                          ))}
+                        </SelectField>
+                        <Button
+                          size="sm"
+                          disabled={bulkApproveMutation.isPending}
+                          onClick={() => bulkApproveMutation.mutate()}
+                        >
+                          {bulkApproveMutation.isPending ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          )}
+                          Bulk Approve &amp; Enroll ({selectedReqIds.length})
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {allRegs.length === 0 ? (
                     <EmptyState
                       icon={UserCheck}
                       title="No student registration requests"
                       description="When students self-register with a cohort code, they will appear here for approval."
                     />
                   ) : (
-                    (registrationsQuery.data?.items || []).map((req) => (
-                      <div
-                        key={req.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3"
-                      >
-                        <div>
-                          <p className="text-sm font-semibold text-foreground">
-                            {req.full_name}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {req.email}
-                            {req.student_reference ? ` · ID: ${req.student_reference}` : ""}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Badge
-                            variant={
-                              req.status === "approved"
-                                ? "success"
-                                : req.status === "pending"
-                                ? "accent"
-                                : "outline"
-                            }
-                          >
-                            {req.status}
-                          </Badge>
-                          {req.status === "pending" && (
-                            <>
-                              <Button
-                                size="sm"
-                                onClick={() =>
-                                  decideRegistrationMutation.mutate({
-                                    id: req.id,
-                                    decision: "approve",
-                                  })
+                    allRegs.map((req) => {
+                      const isPending = req.status === "pending";
+                      const chosenClassId =
+                        rowClassOverrides[req.id] !== undefined
+                          ? rowClassOverrides[req.id]
+                          : req.class_group_id || "";
+                      const isChecked = selectedReqIds.includes(req.id);
+
+                      return (
+                        <div
+                          key={req.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3"
+                        >
+                          <div className="flex items-start gap-3">
+                            {isPending && (
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${req.full_name}`}
+                                checked={isChecked}
+                                onChange={(e) =>
+                                  setSelectedReqIds((prev) =>
+                                    e.target.checked
+                                      ? [...prev, req.id]
+                                      : prev.filter((x) => x !== req.id)
+                                  )
                                 }
-                              >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                Approve
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => setRejectTarget(req)}
-                              >
-                                <XCircle className="h-3.5 w-3.5" />
-                                Reject
-                              </Button>
-                            </>
-                          )}
+                                className="mt-1 h-4 w-4 rounded border-border accent-primary cursor-pointer"
+                              />
+                            )}
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="text-sm font-semibold text-foreground">
+                                  {req.full_name}
+                                </p>
+                                {req.class_group_name && (
+                                  <Badge variant="outline" className="text-[11px]">
+                                    {req.year_level_name
+                                      ? `${req.year_level_name} — `
+                                      : ""}
+                                    {req.class_group_name}
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="text-xs text-muted-foreground">
+                                {req.email}
+                                {req.student_reference
+                                  ? ` · ID: ${req.student_reference}`
+                                  : ""}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge
+                              variant={
+                                req.status === "approved"
+                                  ? "success"
+                                  : req.status === "pending"
+                                  ? "accent"
+                                  : "outline"
+                              }
+                            >
+                              {req.status}
+                            </Badge>
+                            {isPending && (
+                              <>
+                                <SelectField
+                                  aria-label={`Class group for ${req.full_name}`}
+                                  value={chosenClassId}
+                                  onChange={(e) =>
+                                    setRowClassOverrides((prev) => ({
+                                      ...prev,
+                                      [req.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="h-9 min-w-[165px] text-xs"
+                                >
+                                  <option value="">No class yet</option>
+                                  {classGroups.map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                      {formatClassLabel(c)}
+                                    </option>
+                                  ))}
+                                </SelectField>
+                                <Button
+                                  size="sm"
+                                  disabled={decideRegistrationMutation.isPending}
+                                  onClick={() =>
+                                    decideRegistrationMutation.mutate({
+                                      id: req.id,
+                                      decision: "approve",
+                                      classGroupId: chosenClassId || null,
+                                    })
+                                  }
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  {chosenClassId ? "Approve & Enroll" : "Approve"}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setRejectTarget(req)}
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  Reject
+                                </Button>
+                              </>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </CardContent>
               </Card>
             </div>
-          )}
+            );
+          })()}
 
           {/* Tab 4: Bulk CSV / XLSX Import */}
           {tab === "imports" && (

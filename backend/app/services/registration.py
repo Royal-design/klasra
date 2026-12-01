@@ -20,6 +20,7 @@ from app.repositories import (
     user_repo,
 )
 from app.schemas.registration import (
+    BulkStudentRegistrationApproveRequest,
     RegistrationCodeCreateRequest,
     StudentEmailInviteCreateRequest,
     StudentRegistrationApproveRequest,
@@ -47,6 +48,19 @@ def _generate_short_code() -> str:
     return "".join(secrets.choice(alphabet) for _ in range(12))
 
 
+def _validate_optional_class_group(
+    db: Session, *, school_id: uuid.UUID, class_group_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    if class_group_id is None:
+        return None
+    group = academic_repo.get_class_group(
+        db, school_id=school_id, class_group_id=class_group_id
+    )
+    if group is None:
+        raise AppError(404, "CLASS_GROUP_NOT_FOUND", "Class group not found.")
+    return group.id
+
+
 def create_registration_code(
     db: Session,
     *,
@@ -54,6 +68,9 @@ def create_registration_code(
     payload: RegistrationCodeCreateRequest,
     actor_user_id: uuid.UUID,
 ) -> tuple[StudentInvite, str]:
+    validated_class_id = _validate_optional_class_group(
+        db, school_id=school_id, class_group_id=payload.class_group_id
+    )
     raw_code = _generate_short_code()
     now = _utcnow()
     invite = StudentInvite(
@@ -62,6 +79,7 @@ def create_registration_code(
         token_hash=hash_token(raw_code),
         invited_email=None,
         label=payload.label.strip() if payload.label else None,
+        class_group_id=validated_class_id,
         max_uses=payload.max_uses,
         use_count=0,
         expires_at=now + timedelta(hours=payload.expires_in_hours),
@@ -78,7 +96,11 @@ def create_registration_code(
         target_id=invite.id,
         actor_user_id=actor_user_id,
         school_id=school_id,
-        metadata={"label": invite.label, "max_uses": invite.max_uses},
+        metadata={
+            "label": invite.label,
+            "class_group_id": str(validated_class_id) if validated_class_id else None,
+            "max_uses": invite.max_uses,
+        },
     )
     db.commit()
     db.refresh(invite)
@@ -94,6 +116,9 @@ def create_student_email_invitation(
     frontend_base_url: str,
     email_provider: EmailProvider,
 ) -> StudentInvite:
+    validated_class_id = _validate_optional_class_group(
+        db, school_id=school_id, class_group_id=payload.class_group_id
+    )
     normalized_email = str(payload.email).strip().lower()
     raw_token = generate_token(32)
     now = _utcnow()
@@ -103,6 +128,7 @@ def create_student_email_invitation(
         token_hash=hash_token(raw_token),
         invited_email=normalized_email,
         label=payload.label.strip() if payload.label else None,
+        class_group_id=validated_class_id,
         max_uses=1,
         use_count=0,
         expires_at=now + timedelta(hours=payload.expires_in_hours),
@@ -228,6 +254,7 @@ def submit_student_self_registration(
         user_id=user.id,
         membership_id=membership.id,
         invite_id=invite.id,
+        class_group_id=invite.class_group_id,
         status="pending",
         student_reference=(
             payload.student_reference.strip() if payload.student_reference else None
@@ -288,9 +315,10 @@ def approve_student_registration(
         raise AppError(404, "MEMBERSHIP_NOT_FOUND", "Associated membership not found.")
 
     enrollment_id: uuid.UUID | None = None
-    if payload.class_group_id is not None:
+    target_class_group_id = payload.class_group_id or reg_request.class_group_id
+    if target_class_group_id is not None:
         group = academic_repo.get_class_group(
-            db, school_id=school_id, class_group_id=payload.class_group_id
+            db, school_id=school_id, class_group_id=target_class_group_id
         )
         if group is None:
             raise AppError(404, "CLASS_GROUP_NOT_FOUND", "Class group not found.")
@@ -306,6 +334,7 @@ def approve_student_registration(
         db.add(enrollment)
         db.flush()
         enrollment_id = enrollment.id
+        reg_request.class_group_id = group.id
 
     now = _utcnow()
     membership.status = "active"
@@ -358,6 +387,63 @@ def approve_student_registration(
         logger.exception("Failed to send student approval notification email")
 
     return reg_request, user
+
+
+def bulk_approve_student_registrations(
+    db: Session,
+    *,
+    school_id: uuid.UUID,
+    payload: BulkStudentRegistrationApproveRequest,
+    actor_user_id: uuid.UUID,
+    email_provider: EmailProvider,
+) -> tuple[list[tuple[StudentRegistrationRequest, User]], int, int]:
+    """Approve multiple pending student registration requests in one action.
+
+    Uses `payload.class_group_id` if provided, otherwise falls back to each
+    request's invite-bound `class_group_id`. Non-pending or unknown requests
+    are safely skipped and counted.
+    """
+    if payload.class_group_id is not None:
+        _validate_optional_class_group(
+            db, school_id=school_id, class_group_id=payload.class_group_id
+        )
+
+    approved_pairs: list[tuple[StudentRegistrationRequest, User]] = []
+    enrolled_count = 0
+    skipped_count = 0
+    seen_ids: set[uuid.UUID] = set()
+
+    for request_id in payload.request_ids:
+        if request_id in seen_ids:
+            continue
+        seen_ids.add(request_id)
+
+        existing = registration_repo.get_registration_request_for_school(
+            db, school_id=school_id, request_id=request_id
+        )
+        if existing is None or existing.status != "pending":
+            skipped_count += 1
+            continue
+
+        will_enroll = (payload.class_group_id or existing.class_group_id) is not None
+        single_payload = StudentRegistrationApproveRequest(
+            class_group_id=payload.class_group_id,
+            effective_from=payload.effective_from,
+            decision_notes=payload.decision_notes,
+        )
+        reg_req, user = approve_student_registration(
+            db,
+            school_id=school_id,
+            request_id=request_id,
+            payload=single_payload,
+            actor_user_id=actor_user_id,
+            email_provider=email_provider,
+        )
+        approved_pairs.append((reg_req, user))
+        if will_enroll:
+            enrolled_count += 1
+
+    return approved_pairs, enrolled_count, skipped_count
 
 
 def reject_student_registration(

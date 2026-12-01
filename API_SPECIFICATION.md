@@ -152,11 +152,12 @@ Registration codes and email invitations identify a school cohort or invited stu
 | Method | Path | Access | CSRF Required | Description |
 | --- | --- | --- | --- | --- |
 | `POST` | `/api/v1/registrations/students` | Public (strict rate limit) | No | Submit a pending student self-registration with a valid registration code or single-use email invitation token. Always assigns `role=student`, `status=pending` (audited). |
-| `POST` | `/api/v1/schools/{school_id}/registrations/codes` | School Admin | Yes | Generate a short-lived cohort registration code (returns raw `code` once; stores SHA-256 hash only; audited). |
-| `POST` | `/api/v1/schools/{school_id}/registrations/invitations` | School Admin | Yes | Create a single-use email invitation bound to `invited_email` and send the registration link via Resend (audited). |
-| `GET` | `/api/v1/schools/{school_id}/registrations/students` | School Admin | No | List student registration requests for `{school_id}` (optional `?status=pending\|approved\|rejected`). |
-| `POST` | `/api/v1/schools/{school_id}/registrations/students/{request_id}/approve` | School Admin | Yes | Approve a pending student registration, activate membership, optionally enroll into `class_group_id`, notify via Resend, and record audit event. |
-| `POST` | `/api/v1/schools/{school_id}/registrations/students/{request_id}/reject` | School Admin | Yes | Reject a pending registration, revoke membership & active sessions, notify via Resend, and record audit event. |
+| `POST` | `/api/v1/schools/{school_id}/registrations/codes` | School Admin | Yes | Generate a short-lived cohort registration code (optionally bound to `class_group_id`; returns raw `code` once; stores SHA-256 hash only; audited). |
+| `POST` | `/api/v1/schools/{school_id}/registrations/invitations` | School Admin | Yes | Create a single-use email invitation bound to `invited_email` (and optionally `class_group_id`) and send the registration link via email (audited). |
+| `GET` | `/api/v1/schools/{school_id}/registrations/students` | School Admin | No | List student registration requests for `{school_id}` (optional `?status=pending\|approved\|rejected`, includes bound `class_group_id`/`class_group_name`). |
+| `POST` | `/api/v1/schools/{school_id}/registrations/students/{request_id}/approve` | School Admin | Yes | Approve a pending student registration, activate membership, auto-enroll into `class_group_id` (payload override or invite-bound class), notify via email, and record audit event. |
+| `POST` | `/api/v1/schools/{school_id}/registrations/students/bulk-approve` | School Admin | Yes | Bulk-approve multiple pending student registrations (`request_ids`) and auto-enroll each into `class_group_id` (override or invite-bound class); safely skips non-pending requests. |
+| `POST` | `/api/v1/schools/{school_id}/registrations/students/{request_id}/reject` | School Admin | Yes | Reject a pending registration, revoke membership & active sessions, notify via email, and record audit event. |
 
 ### Staff/Teacher Email Invitations & Self-Activation (Slice 4b — `AUTH-01`, `AUTH-03`, `AUTH-06`)
 

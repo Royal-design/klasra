@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Uuid
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 
@@ -22,6 +22,9 @@ class StudentInvite(Base):
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
     invited_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    class_group_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("class_groups.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     max_uses: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     use_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -32,6 +35,8 @@ class StudentInvite(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )
+
+    class_group = relationship("ClassGroup", lazy="joined")
 
 
 class StudentRegistrationRequest(Base):
@@ -53,6 +58,9 @@ class StudentRegistrationRequest(Base):
     invite_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("student_invites.id", ondelete="SET NULL"), nullable=True
     )
+    class_group_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("class_groups.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
     student_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
     decision_notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -66,3 +74,5 @@ class StudentRegistrationRequest(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )
+
+    class_group = relationship("ClassGroup", lazy="joined")

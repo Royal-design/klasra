@@ -188,6 +188,9 @@ export interface StudentRegistrationRequest {
   email: string;
   full_name: string;
   status: string;
+  class_group_id?: string | null;
+  class_group_name?: string | null;
+  year_level_name?: string | null;
   student_reference: string | null;
   decision_notes: string | null;
   reviewed_at: string | null;
@@ -200,8 +203,18 @@ export interface RegistrationCodeResponse {
   invite_type: string;
   code: string;
   label: string | null;
+  class_group_id?: string | null;
+  class_group_name?: string | null;
+  year_level_name?: string | null;
   max_uses: number;
   expires_at: string;
+}
+
+export interface BulkStudentRegistrationApproveResponse {
+  approved_count: number;
+  enrolled_count: number;
+  skipped_count: number;
+  items: StudentRegistrationRequest[];
 }
 
 export interface GuardianLink {
