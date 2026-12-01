@@ -141,6 +141,9 @@ export default function SchoolUsersPage() {
   const [inviteEmail, setInviteEmail] = React.useState("");
   const [inviteRole, setInviteRole] = React.useState<"teacher" | "school_admin">("teacher");
   const [inviteOfferingIds, setInviteOfferingIds] = React.useState<string[]>([]);
+  const [inviteOfferingSearch, setInviteOfferingSearch] = React.useState("");
+  const [invitesPage, setInvitesPage] = React.useState(1);
+  const [regsPage, setRegsPage] = React.useState(1);
   const [bulkStaffFile, setBulkStaffFile] = React.useState<File | null>(null);
   const [bulkStaffItems, setBulkStaffItems] = React.useState<
     Array<{ email: string; full_name: string; role: "teacher" | "school_admin" }>
@@ -178,8 +181,9 @@ export default function SchoolUsersPage() {
   });
 
   const staffInvitesQuery = useQuery<PaginatedResponse<StaffInvitation>>({
-    queryKey: ["school", schoolId, "staff-invitations"],
-    queryFn: () => apiRequest(`/schools/${schoolId}/staff-invitations?page_size=50`),
+    queryKey: ["school", schoolId, "staff-invitations", invitesPage],
+    queryFn: () =>
+      apiRequest(`/schools/${schoolId}/staff-invitations?page=${invitesPage}&page_size=15`),
     enabled: enabled && tab === "staff-invites",
   });
 
@@ -192,8 +196,9 @@ export default function SchoolUsersPage() {
   const activeOfferings = activeOfferingsQuery.data?.items || [];
 
   const registrationsQuery = useQuery<PaginatedResponse<StudentRegistrationRequest>>({
-    queryKey: ["school", schoolId, "registrations"],
-    queryFn: () => apiRequest(`/schools/${schoolId}/registrations/students?page_size=50`),
+    queryKey: ["school", schoolId, "registrations", regsPage],
+    queryFn: () =>
+      apiRequest(`/schools/${schoolId}/registrations/students?page=${regsPage}&page_size=15`),
     enabled: enabled && tab === "registrations",
   });
 
@@ -929,7 +934,7 @@ export default function SchoolUsersPage() {
                         </SelectField>
                       </div>
 
-                      {inviteRole === "teacher" && activeOfferings.length > 0 && (
+                      {inviteRole === "teacher" && (
                         <div className="space-y-2">
                           <div className="flex items-center justify-between">
                             <Label>Pre-assign subject offerings (optional)</Label>
@@ -940,43 +945,73 @@ export default function SchoolUsersPage() {
                             )}
                           </div>
                           <p className="text-[11px] text-muted-foreground">
-                            Selected classes will automatically appear on the teacher&apos;s
-                            dashboard the moment they accept their invite.
+                            Leave unchecked to assign later, or select any active offerings
+                            so they appear on the teacher&apos;s dashboard immediately on accept.
                           </p>
-                          <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-xl border border-border bg-muted/30 p-2.5">
-                            {activeOfferings.map((off) => {
-                              const checked = inviteOfferingIds.includes(off.id);
-                              return (
-                                <label
-                                  key={off.id}
-                                  className={cn(
-                                    "flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs cursor-pointer transition-colors",
-                                    checked
-                                      ? "bg-primary/10 text-foreground font-medium"
-                                      : "text-muted-foreground hover:bg-muted/60"
-                                  )}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={(e) =>
-                                      setInviteOfferingIds((prev) =>
-                                        e.target.checked
-                                          ? [...prev, off.id]
-                                          : prev.filter((id) => id !== off.id)
-                                      )
-                                    }
-                                    className="h-3.5 w-3.5 rounded border-border accent-primary"
-                                  />
-                                  <span className="truncate">
-                                    {off.subject_code} · {off.subject_name} —{" "}
-                                    {off.year_level_name ? `${off.year_level_name} ` : ""}
-                                    {off.class_group_name}
-                                  </span>
-                                </label>
-                              );
-                            })}
-                          </div>
+                          {activeOfferings.length > 5 && (
+                            <Input
+                              placeholder="Filter offerings by subject or class..."
+                              value={inviteOfferingSearch}
+                              onChange={(e) => setInviteOfferingSearch(e.target.value)}
+                              className="h-8 text-xs"
+                            />
+                          )}
+                          {activeOfferings.length === 0 ? (
+                            <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+                              No active subject offerings created yet. Create offerings in
+                              Academic Setup → Offerings first, or invite the teacher now
+                              and assign later.
+                            </p>
+                          ) : (
+                            <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-xl border border-border bg-muted/30 p-2.5">
+                              {activeOfferings
+                                .filter((off) => {
+                                  if (!inviteOfferingSearch.trim()) return true;
+                                  const term = inviteOfferingSearch.trim().toLowerCase();
+                                  const hay = `${off.subject_code || ""} ${off.subject_name || ""} ${off.year_level_name || ""} ${off.class_group_name || ""}`.toLowerCase();
+                                  return hay.includes(term);
+                                })
+                                .map((off) => {
+                                  const checked = inviteOfferingIds.includes(off.id);
+                                  return (
+                                    <label
+                                      key={off.id}
+                                      className={cn(
+                                        "flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs cursor-pointer transition-colors",
+                                        checked
+                                          ? "bg-primary/10 text-foreground font-medium"
+                                          : "text-muted-foreground hover:bg-muted/60"
+                                      )}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={(e) =>
+                                          setInviteOfferingIds((prev) =>
+                                            e.target.checked
+                                              ? [...prev, off.id]
+                                              : prev.filter((id) => id !== off.id)
+                                          )
+                                        }
+                                        className="h-3.5 w-3.5 rounded border-border accent-primary"
+                                      />
+                                      <span className="truncate">
+                                        {off.subject_code} · {off.subject_name} —{" "}
+                                        {off.year_level_name ? `${off.year_level_name} ` : ""}
+                                        {off.class_group_name}
+                                      </span>
+                                    </label>
+                                  );
+                                })}
+                            </div>
+                          )}
+                          {activeOfferings.length > 0 && (
+                            <p className="text-[11px] text-muted-foreground">
+                              Showing {activeOfferings.length} active offering
+                              {activeOfferings.length === 1 ? "" : "s"}. Need another class?
+                              Add it in Academic Setup → Offerings.
+                            </p>
+                          )}
                         </div>
                       )}
 
@@ -1119,9 +1154,9 @@ export default function SchoolUsersPage() {
 
               <Card className="lg:col-span-7">
                 <CardHeader>
-                  <CardTitle className="text-base">
-                    Sent Invitations ({(staffInvitesQuery.data?.items || []).length})
-                  </CardTitle>
+                    <CardTitle className="text-base">
+                      Sent Invitations ({staffInvitesQuery.data?.meta.total ?? 0})
+                    </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2.5">
                   {(staffInvitesQuery.data?.items || []).length === 0 ? (
@@ -1202,6 +1237,10 @@ export default function SchoolUsersPage() {
                       );
                     })
                   )}
+                  <PaginationBar
+                    meta={staffInvitesQuery.data?.meta}
+                    onPageChange={setInvitesPage}
+                  />
                 </CardContent>
               </Card>
             </div>
@@ -1315,7 +1354,8 @@ export default function SchoolUsersPage() {
                 <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <CardTitle className="text-base">
-                      Pending &amp; Reviewed Student Registrations ({allRegs.length})
+                      Pending &amp; Reviewed Student Registrations (
+                      {registrationsQuery.data?.meta.total ?? allRegs.length})
                     </CardTitle>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       Approve individually or select multiple pending students to
@@ -1494,6 +1534,13 @@ export default function SchoolUsersPage() {
                       );
                     })
                   )}
+                  <PaginationBar
+                    meta={registrationsQuery.data?.meta}
+                    onPageChange={(nextPage) => {
+                      setRegsPage(nextPage);
+                      setSelectedReqIds([]);
+                    }}
+                  />
                 </CardContent>
               </Card>
             </div>

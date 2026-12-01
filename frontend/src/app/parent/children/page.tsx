@@ -15,6 +15,7 @@ import { PortalShell } from "@/components/layout/portal-shell";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 import { GridCardsSkeleton } from "@/components/ui/skeleton";
 import { apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -37,6 +38,15 @@ export default function ParentChildrenPage() {
 
   const [selectedStudentId, setSelectedStudentId] = React.useState("");
   const [tab, setTab] = React.useState<ParentTab>("grades");
+  const [gradesPage, setGradesPage] = React.useState(1);
+  const [assessmentsPage, setAssessmentsPage] = React.useState(1);
+  const [attendancePage, setAttendancePage] = React.useState(1);
+
+  React.useEffect(() => {
+    setGradesPage(1);
+    setAssessmentsPage(1);
+    setAttendancePage(1);
+  }, [selectedStudentId]);
 
   const childrenQuery = useQuery<PaginatedResponse<ParentChildSummary>>({
     queryKey: ["parent", "children"],
@@ -56,26 +66,40 @@ export default function ParentChildrenPage() {
     children.find((c) => c.student_user_id === selectedStudentId) || null;
 
   const gradesQuery = useQuery<PaginatedResponse<Grade>>({
-    queryKey: ["parent", "child", selectedStudentId, "grades"],
+    queryKey: ["parent", "child", selectedStudentId, "grades", gradesPage],
     queryFn: () =>
-      apiRequest(`/parent/children/${selectedStudentId}/grades?page_size=100`),
+      apiRequest(
+        `/parent/children/${selectedStudentId}/grades?page=${gradesPage}&page_size=20`
+      ),
     enabled: Boolean(selectedStudentId),
   });
 
   const assessmentsQuery = useQuery<PaginatedResponse<AssessmentAttempt>>({
-    queryKey: ["parent", "child", selectedStudentId, "assessments"],
+    queryKey: [
+      "parent",
+      "child",
+      selectedStudentId,
+      "assessments",
+      assessmentsPage,
+    ],
     queryFn: () =>
       apiRequest(
-        `/parent/children/${selectedStudentId}/assessments?page_size=100`
+        `/parent/children/${selectedStudentId}/assessments?page=${assessmentsPage}&page_size=20`
       ),
     enabled: Boolean(selectedStudentId),
   });
 
   const attendanceQuery = useQuery<PaginatedResponse<AttendanceRecord>>({
-    queryKey: ["parent", "child", selectedStudentId, "attendance"],
+    queryKey: [
+      "parent",
+      "child",
+      selectedStudentId,
+      "attendance",
+      attendancePage,
+    ],
     queryFn: () =>
       apiRequest(
-        `/parent/children/${selectedStudentId}/attendance?page_size=100`
+        `/parent/children/${selectedStudentId}/attendance?page=${attendancePage}&page_size=25`
       ),
     enabled: Boolean(selectedStudentId),
   });
@@ -259,6 +283,10 @@ export default function ParentChildrenPage() {
                             </div>
                           ))
                         )}
+                        <PaginationBar
+                          meta={gradesQuery.data?.meta}
+                          onPageChange={setGradesPage}
+                        />
                       </CardContent>
                     </Card>
                   )}
@@ -316,6 +344,10 @@ export default function ParentChildrenPage() {
                             </div>
                           ))
                         )}
+                        <PaginationBar
+                          meta={assessmentsQuery.data?.meta}
+                          onPageChange={setAssessmentsPage}
+                        />
                       </CardContent>
                     </Card>
                   )}
@@ -390,6 +422,10 @@ export default function ParentChildrenPage() {
                             </div>
                           ))
                         )}
+                        <PaginationBar
+                          meta={attendanceQuery.data?.meta}
+                          onPageChange={setAttendancePage}
+                        />
                       </CardContent>
                     </Card>
                   )}

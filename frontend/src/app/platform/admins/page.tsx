@@ -20,6 +20,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 import { CardListSkeleton } from "@/components/ui/skeleton";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -53,16 +54,22 @@ export default function PlatformAdminsPage() {
   const [email, setEmail] = React.useState("");
   const [revokeTarget, setRevokeTarget] =
     React.useState<PlatformAdminItem | null>(null);
+  const [adminsPage, setAdminsPage] = React.useState(1);
+  const [invitesPage, setInvitesPage] = React.useState(1);
 
   const adminsQuery = useQuery<PaginatedResponse<PlatformAdminItem>>({
-    queryKey: ["platform", "admins"],
-    queryFn: () => apiRequest("/platform/admins?page_size=100"),
+    queryKey: ["platform", "admins", adminsPage],
+    queryFn: () =>
+      apiRequest(`/platform/admins?page=${adminsPage}&page_size=15`),
     enabled: isPlatformAdmin,
   });
 
   const invitesQuery = useQuery<PaginatedResponse<PlatformAdminInviteItem>>({
-    queryKey: ["platform", "admins", "invitations"],
-    queryFn: () => apiRequest("/platform/admins/invitations?page_size=100"),
+    queryKey: ["platform", "admins", "invitations", invitesPage],
+    queryFn: () =>
+      apiRequest(
+        `/platform/admins/invitations?page=${invitesPage}&page_size=15`
+      ),
     enabled: isPlatformAdmin,
   });
 
@@ -271,6 +278,10 @@ export default function PlatformAdminsPage() {
                     );
                   })
                 )}
+                <PaginationBar
+                  meta={adminsQuery.data?.meta}
+                  onPageChange={setAdminsPage}
+                />
               </CardContent>
             </Card>
           </div>
@@ -280,7 +291,7 @@ export default function PlatformAdminsPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <Mail className="h-4 w-4 text-primary" />
-                Platform Admin Invitations ({invites.length})
+                Platform Admin Invitations ({invitesQuery.data?.meta.total ?? invites.length})
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2.5">
@@ -337,6 +348,10 @@ export default function PlatformAdminsPage() {
                   </div>
                 ))
               )}
+              <PaginationBar
+                meta={invitesQuery.data?.meta}
+                onPageChange={setInvitesPage}
+              />
             </CardContent>
           </Card>
         </div>

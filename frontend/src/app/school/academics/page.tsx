@@ -38,6 +38,7 @@ import {
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 import { SelectField } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
@@ -137,6 +138,8 @@ export default function SchoolAcademicsPage() {
   const [offTermId, setOffTermId] = React.useState("");
   const [offTeacherId, setOffTeacherId] = React.useState("");
   const [offDescription, setOffDescription] = React.useState("");
+  const [offeringsPage, setOfferingsPage] = React.useState(1);
+  const [enrollmentsPage, setEnrollmentsPage] = React.useState(1);
 
   const [enrStudentId, setEnrStudentId] = React.useState("");
   const [enrClassId, setEnrClassId] = React.useState("");
@@ -202,14 +205,19 @@ export default function SchoolAcademicsPage() {
     enabled,
   });
   const offeringsQuery = useQuery<PaginatedResponse<SubjectOffering>>({
-    queryKey: ["school", schoolId, "subject-offerings"],
+    queryKey: ["school", schoolId, "subject-offerings", offeringsPage],
     queryFn: () =>
-      apiRequest(`/schools/${schoolId}/subject-offerings?page_size=100`),
+      apiRequest(
+        `/schools/${schoolId}/subject-offerings?page=${offeringsPage}&page_size=15`
+      ),
     enabled,
   });
   const enrollmentsQuery = useQuery<PaginatedResponse<Enrollment>>({
-    queryKey: ["school", schoolId, "enrollments"],
-    queryFn: () => apiRequest(`/schools/${schoolId}/enrollments?page_size=100`),
+    queryKey: ["school", schoolId, "enrollments", enrollmentsPage],
+    queryFn: () =>
+      apiRequest(
+        `/schools/${schoolId}/enrollments?page=${enrollmentsPage}&page_size=20`
+      ),
     enabled,
   });
   const teachersQuery = useQuery<PaginatedResponse<SchoolUser>>({
@@ -1607,7 +1615,7 @@ export default function SchoolAcademicsPage() {
               <Card className="lg:col-span-7">
                 <CardHeader>
                   <CardTitle className="text-base">
-                    Subject Offerings ({offerings.length})
+                    Subject Offerings ({offeringsQuery.data?.meta.total ?? offerings.length})
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2.5">
@@ -1675,6 +1683,10 @@ export default function SchoolAcademicsPage() {
                       </div>
                     ))
                   )}
+                  <PaginationBar
+                    meta={offeringsQuery.data?.meta}
+                    onPageChange={setOfferingsPage}
+                  />
                 </CardContent>
               </Card>
             </div>
@@ -1867,6 +1879,10 @@ export default function SchoolAcademicsPage() {
                       </div>
                     ))
                   )}
+                  <PaginationBar
+                    meta={enrollmentsQuery.data?.meta}
+                    onPageChange={setEnrollmentsPage}
+                  />
                 </CardContent>
               </Card>
             </div>

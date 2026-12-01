@@ -28,6 +28,7 @@ import {
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 import { SelectField } from "@/components/ui/select-field";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -97,10 +98,18 @@ export default function TeacherAssessmentsPage() {
     }
   }, [offerings, selectedOfferingId]);
 
+  const [assessmentsPage, setAssessmentsPage] = React.useState(1);
+
+  React.useEffect(() => {
+    setAssessmentsPage(1);
+  }, [selectedOfferingId]);
+
   const assessmentsQuery = useQuery<PaginatedResponse<Assessment>>({
-    queryKey: ["offering", selectedOfferingId, "assessments"],
+    queryKey: ["offering", selectedOfferingId, "assessments", assessmentsPage],
     queryFn: () =>
-      apiRequest(`/offerings/${selectedOfferingId}/assessments?page_size=100`),
+      apiRequest(
+        `/offerings/${selectedOfferingId}/assessments?page=${assessmentsPage}&page_size=15`
+      ),
     enabled: Boolean(isTeacher && selectedOfferingId),
   });
 
@@ -673,6 +682,10 @@ export default function TeacherAssessmentsPage() {
                       </div>
                     ))
                   )}
+                  <PaginationBar
+                    meta={assessmentsQuery.data?.meta}
+                    onPageChange={setAssessmentsPage}
+                  />
                 </CardContent>
               </Card>
             </div>

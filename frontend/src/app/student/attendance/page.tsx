@@ -7,6 +7,7 @@ import { PortalShell } from "@/components/layout/portal-shell";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 import { SelectField } from "@/components/ui/select-field";
 import { apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -17,11 +18,12 @@ export default function StudentAttendancePage() {
   const { activeMembership } = useAuth();
   const isStudent = activeMembership?.role === "student";
   const [statusFilter, setStatusFilter] = React.useState("");
+  const [page, setPage] = React.useState(1);
 
   const attendanceQuery = useQuery<PaginatedResponse<AttendanceRecord>>({
-    queryKey: ["student", "me", "attendance", statusFilter],
+    queryKey: ["student", "me", "attendance", statusFilter, page],
     queryFn: () => {
-      const params = new URLSearchParams({ page_size: "100" });
+      const params = new URLSearchParams({ page: String(page), page_size: "25" });
       if (statusFilter) params.set("status", statusFilter);
       return apiRequest(`/students/me/attendance?${params}`);
     },
@@ -68,7 +70,10 @@ export default function StudentAttendancePage() {
             <SelectField
               aria-label="Filter by status"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
               className="w-40"
             >
               <option value="">All statuses</option>
@@ -125,7 +130,7 @@ export default function StudentAttendancePage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">
-                Attendance History ({records.length})
+                Attendance History ({attendanceQuery.data?.meta.total ?? records.length})
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2.5">
@@ -174,6 +179,10 @@ export default function StudentAttendancePage() {
                   </div>
                 ))
               )}
+              <PaginationBar
+                meta={attendanceQuery.data?.meta}
+                onPageChange={setPage}
+              />
             </CardContent>
           </Card>
         </div>

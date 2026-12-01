@@ -17,6 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 import { Label } from "@/components/ui/label";
 import { SelectField } from "@/components/ui/select-field";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
@@ -104,10 +105,18 @@ export default function TeacherAttendancePage() {
     enabled: Boolean(isTeacher && selectedOfferingId && attendanceDate),
   });
 
+  const [historyPage, setHistoryPage] = React.useState(1);
+
+  React.useEffect(() => {
+    setHistoryPage(1);
+  }, [selectedOfferingId]);
+
   const historyQuery = useQuery<PaginatedResponse<AttendanceRecord>>({
-    queryKey: ["offering", selectedOfferingId, "attendance", "history"],
+    queryKey: ["offering", selectedOfferingId, "attendance", "history", historyPage],
     queryFn: () =>
-      apiRequest(`/offerings/${selectedOfferingId}/attendance?page_size=30`),
+      apiRequest(
+        `/offerings/${selectedOfferingId}/attendance?page=${historyPage}&page_size=25`
+      ),
     enabled: Boolean(isTeacher && selectedOfferingId),
   });
 
@@ -441,6 +450,10 @@ export default function TeacherAttendancePage() {
                       </div>
                     ))
                   )}
+                  <PaginationBar
+                    meta={historyQuery.data?.meta}
+                    onPageChange={setHistoryPage}
+                  />
                 </CardContent>
               </Card>
             </>

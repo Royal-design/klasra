@@ -7,6 +7,7 @@ import { PortalShell } from "@/components/layout/portal-shell";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 import { apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import type {
@@ -22,16 +23,22 @@ export default function StudentGradesPage() {
   const [tab, setTab] = React.useState<"assignments" | "assessments">(
     "assignments"
   );
+  const [gradesPage, setGradesPage] = React.useState(1);
+  const [assessmentsPage, setAssessmentsPage] = React.useState(1);
 
   const gradesQuery = useQuery<PaginatedResponse<Grade>>({
-    queryKey: ["student", "me", "grades"],
-    queryFn: () => apiRequest("/students/me/grades?page_size=100"),
+    queryKey: ["student", "me", "grades", gradesPage],
+    queryFn: () =>
+      apiRequest(`/students/me/grades?page=${gradesPage}&page_size=20`),
     enabled: isStudent,
   });
 
   const assessmentsQuery = useQuery<PaginatedResponse<AssessmentAttempt>>({
-    queryKey: ["student", "me", "assessments"],
-    queryFn: () => apiRequest("/students/me/assessments?page_size=100"),
+    queryKey: ["student", "me", "assessments", assessmentsPage],
+    queryFn: () =>
+      apiRequest(
+        `/students/me/assessments?page=${assessmentsPage}&page_size=20`
+      ),
     enabled: isStudent,
   });
 
@@ -146,6 +153,10 @@ export default function StudentGradesPage() {
                     </div>
                   ))
                 )}
+                <PaginationBar
+                  meta={gradesQuery.data?.meta}
+                  onPageChange={setGradesPage}
+                />
               </CardContent>
             </Card>
           )}
@@ -207,6 +218,10 @@ export default function StudentGradesPage() {
                     </div>
                   ))
                 )}
+                <PaginationBar
+                  meta={assessmentsQuery.data?.meta}
+                  onPageChange={setAssessmentsPage}
+                />
               </CardContent>
             </Card>
           )}

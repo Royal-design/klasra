@@ -39,6 +39,7 @@ import {
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PaginationBar } from "@/components/ui/pagination-bar";
 import { SelectField } from "@/components/ui/select-field";
 import { Textarea } from "@/components/ui/textarea";
 import { CardListSkeleton, GridCardsSkeleton } from "@/components/ui/skeleton";
@@ -67,6 +68,11 @@ export default function TeacherOfferingsPage() {
 
   const [selectedOfferingId, setSelectedOfferingId] = React.useState<string>("");
   const [statusFilter, setStatusFilter] = React.useState<string>("");
+  const [lessonsPage, setLessonsPage] = React.useState(1);
+
+  React.useEffect(() => {
+    setLessonsPage(1);
+  }, [selectedOfferingId, statusFilter]);
 
   // Module manager state
   const [newModuleTitle, setNewModuleTitle] = React.useState("");
@@ -151,9 +157,12 @@ export default function TeacherOfferingsPage() {
   });
 
   const lessonsQuery = useQuery<PaginatedResponse<Lesson>>({
-    queryKey: ["offering", selectedOfferingId, "lessons", statusFilter],
+    queryKey: ["offering", selectedOfferingId, "lessons", statusFilter, lessonsPage],
     queryFn: () => {
-      const params = new URLSearchParams({ page_size: "100" });
+      const params = new URLSearchParams({
+        page: String(lessonsPage),
+        page_size: "20",
+      });
       if (statusFilter) params.set("status", statusFilter);
       return apiRequest(`/offerings/${selectedOfferingId}/lessons?${params}`);
     },
@@ -936,6 +945,10 @@ export default function TeacherOfferingsPage() {
                           </div>
                         ))
                       )}
+                      <PaginationBar
+                        meta={lessonsQuery.data?.meta}
+                        onPageChange={setLessonsPage}
+                      />
                     </CardContent>
                   </Card>
                   </div>
