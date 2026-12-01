@@ -916,6 +916,75 @@ def update_subject_offering(
         raise AppError(404, "SUBJECT_OFFERING_NOT_FOUND", "Subject offering not found.")
 
     changes: dict[str, object] = {}
+
+    target_class_group_id = (
+        payload.class_group_id
+        if payload.class_group_id is not None
+        else offering.class_group_id
+    )
+    target_subject_id = (
+        payload.subject_id if payload.subject_id is not None else offering.subject_id
+    )
+    target_term_id = (
+        payload.term_id
+        if "term_id" in payload.model_fields_set
+        else offering.term_id
+    )
+
+    scope_changed = (
+        target_class_group_id != offering.class_group_id
+        or target_subject_id != offering.subject_id
+        or target_term_id != offering.term_id
+    )
+
+    if scope_changed:
+        group = academic_repo.get_class_group(
+            db, school_id=school_id, class_group_id=target_class_group_id
+        )
+        if group is None:
+            raise AppError(404, "CLASS_GROUP_NOT_FOUND", "Class group not found.")
+
+        subject = academic_repo.get_subject(
+            db, school_id=school_id, subject_id=target_subject_id
+        )
+        if subject is None:
+            raise AppError(404, "SUBJECT_NOT_FOUND", "Subject not found.")
+
+        if target_term_id is not None:
+            term = academic_repo.get_term(
+                db, school_id=school_id, term_id=target_term_id
+            )
+            if term is None or term.academic_year_id != group.academic_year_id:
+                raise AppError(
+                    422,
+                    "INVALID_TERM",
+                    "Term must belong to the same school and academic year as the class group.",
+                )
+
+        existing = academic_repo.get_duplicate_subject_offering(
+            db,
+            school_id=school_id,
+            class_group_id=group.id,
+            subject_id=subject.id,
+            term_id=target_term_id,
+        )
+        if existing is not None and existing.id != offering.id:
+            raise AppError(
+                409,
+                "SUBJECT_OFFERING_EXISTS",
+                "This subject offering already exists for the selected class group and term.",
+            )
+
+        if target_class_group_id != offering.class_group_id:
+            offering.class_group_id = target_class_group_id
+            changes["class_group_id"] = str(target_class_group_id)
+        if target_subject_id != offering.subject_id:
+            offering.subject_id = target_subject_id
+            changes["subject_id"] = str(target_subject_id)
+        if target_term_id != offering.term_id:
+            offering.term_id = target_term_id
+            changes["term_id"] = str(target_term_id) if target_term_id else None
+
     if payload.status is not None and payload.status != offering.status:
         offering.status = payload.status
         changes["status"] = offering.status

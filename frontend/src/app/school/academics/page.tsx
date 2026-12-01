@@ -158,6 +158,9 @@ export default function SchoolAcademicsPage() {
   const [editLevelId, setEditLevelId] = React.useState("");
   const [editAssignTeacherId, setEditAssignTeacherId] = React.useState("");
   const [editDescription, setEditDescription] = React.useState("");
+  const [editOffClassId, setEditOffClassId] = React.useState("");
+  const [editOffSubjectId, setEditOffSubjectId] = React.useState("");
+  const [editOffTermId, setEditOffTermId] = React.useState("");
 
   const [deleteTarget, setDeleteTarget] = React.useState<DeleteTarget | null>(null);
 
@@ -522,6 +525,9 @@ export default function SchoolAcademicsPage() {
       setEditCode(next.item.code);
       setEditName(next.item.name);
     } else if (next.kind === "offering") {
+      setEditOffClassId(next.item.class_group_id);
+      setEditOffSubjectId(next.item.subject_id);
+      setEditOffTermId(next.item.term_id || "");
       setEditStatus(next.item.status);
       setEditDescription(next.item.description || "");
       setEditAssignTeacherId("");
@@ -565,6 +571,9 @@ export default function SchoolAcademicsPage() {
       updateMutation.mutate({
         path: `/subject-offerings/${editState.item.id}`,
         body: {
+          class_group_id: editOffClassId,
+          subject_id: editOffSubjectId,
+          term_id: editOffTermId || null,
           status: editStatus,
           description: editDescription.trim() || null,
         },
@@ -2075,14 +2084,52 @@ export default function SchoolAcademicsPage() {
 
               {editState.kind === "offering" && (
                 <>
-                  <div className="rounded-xl border border-border bg-muted/40 px-3.5 py-2.5 text-xs">
-                    <p className="font-semibold text-foreground">
-                      {editState.item.subject_code} · {editState.item.subject_name}
-                    </p>
-                    <p className="text-muted-foreground">
-                      {editState.item.class_group_name}
-                      {editState.item.term_name ? ` · ${editState.item.term_name}` : ""}
-                    </p>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-off-cg">Class group</Label>
+                    <SelectField
+                      id="edit-off-cg"
+                      required
+                      value={editOffClassId}
+                      onChange={(e) => setEditOffClassId(e.target.value)}
+                    >
+                      {classes.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {formatClassLabel(c)}
+                        </option>
+                      ))}
+                    </SelectField>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-off-subj">Subject</Label>
+                    <SelectField
+                      id="edit-off-subj"
+                      required
+                      value={editOffSubjectId}
+                      onChange={(e) => setEditOffSubjectId(e.target.value)}
+                    >
+                      {subjects.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.code} — {s.name}
+                        </option>
+                      ))}
+                    </SelectField>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-off-term">Term (optional)</Label>
+                    <SelectField
+                      id="edit-off-term"
+                      value={editOffTermId}
+                      onChange={(e) => setEditOffTermId(e.target.value)}
+                    >
+                      <option value="">Full academic year</option>
+                      {terms.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </SelectField>
                   </div>
 
                   <div className="space-y-1.5">

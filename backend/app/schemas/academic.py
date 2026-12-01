@@ -214,6 +214,9 @@ class SubjectOfferingCreateRequest(BaseModel):
 
 
 class SubjectOfferingUpdateRequest(BaseModel):
+    class_group_id: uuid.UUID | None = None
+    subject_id: uuid.UUID | None = None
+    term_id: uuid.UUID | None = None
     status: Literal["active", "archived"] | None = None
     description: str | None = Field(default=None, max_length=2000)
 

@@ -246,3 +246,67 @@ def test_assigned_teacher_can_update_description_and_unauthorized_blocked(env):
         json={"description": "Student edit"},
     )
     assert res_student.status_code == 403
+
+
+def test_admin_can_edit_offering_class_subject_and_term(env):
+    client, ids = env
+    admin_headers = _login(client, "principal@royal.edu", "SchoolAdminPass123!")
+    school_id = ids["school_id"]
+
+    # Fetch year & level to create a second class group, subject, and term
+    year_id = client.get(f"/api/v1/schools/{school_id}/academic-years").json()["items"][0]["id"]
+    level_id = client.get(f"/api/v1/schools/{school_id}/year-levels").json()["items"][0]["id"]
+    class2_id = client.post(
+        f"/api/v1/schools/{school_id}/class-groups",
+        headers=admin_headers,
+        json={"academic_year_id": year_id, "year_level_id": level_id, "name": "SS2 B"},
+    ).json()["id"]
+    subject2_id = client.post(
+        f"/api/v1/schools/{school_id}/subjects",
+        headers=admin_headers,
+        json={"code": "PHY201", "name": "Physics"},
+    ).json()["id"]
+    term_id = client.post(
+        f"/api/v1/schools/{school_id}/terms",
+        headers=admin_headers,
+        json={
+            "academic_year_id": year_id,
+            "name": "Term 1",
+            "start_date": "2026-09-01",
+            "end_date": "2026-12-15",
+        },
+    ).json()["id"]
+
+    offering_id = client.post(
+        f"/api/v1/schools/{school_id}/subject-offerings",
+        headers=admin_headers,
+        json={"class_group_id": ids["class_id"], "subject_id": ids["subject_id"]},
+    ).json()["id"]
+
+    # Edit class_group_id, subject_id, and term_id
+    res = client.patch(
+        f"/api/v1/schools/{school_id}/subject-offerings/{offering_id}",
+        headers=admin_headers,
+        json={
+            "class_group_id": class2_id,
+            "subject_id": subject2_id,
+            "term_id": term_id,
+        },
+    )
+    assert res.status_code == 200, res.text
+    updated = res.json()
+    assert updated["class_group_id"] == class2_id
+    assert updated["class_group_name"] == "SS2 B"
+    assert updated["subject_id"] == subject2_id
+    assert updated["subject_code"] == "PHY201"
+    assert updated["term_id"] == term_id
+    assert updated["term_name"] == "Term 1"
+
+    # Clearing term_id back to None works
+    res_clear = client.patch(
+        f"/api/v1/schools/{school_id}/subject-offerings/{offering_id}",
+        headers=admin_headers,
+        json={"term_id": None},
+    )
+    assert res_clear.status_code == 200
+    assert res_clear.json()["term_id"] is None
