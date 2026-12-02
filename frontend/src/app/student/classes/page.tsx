@@ -1057,6 +1057,17 @@ export default function StudentClassesPage() {
                 }}
                 className="mt-4 space-y-4"
               >
+                {runningAssessment.attachments &&
+                  runningAssessment.attachments.length > 0 && (
+                    <div className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-3">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                        Exam Paper / Reference Attachments
+                      </p>
+                      <FileAttachmentList
+                        files={runningAssessment.attachments}
+                      />
+                    </div>
+                  )}
                 {runningAssessment.instructions && (
                   <p className="rounded-xl border border-border bg-muted/35 p-3 text-xs text-muted-foreground">
                     {runningAssessment.instructions}

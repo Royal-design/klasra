@@ -3,17 +3,25 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertCircle,
   CheckCircle2,
   Clock,
+  Download,
   FileCheck2,
+  FileText,
   ListChecks,
   Loader2,
+  Paperclip,
   Plus,
   Save,
   Trash2,
+  Upload,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PortalShell } from "@/components/layout/portal-shell";
+import { AttachmentUploader } from "@/components/media/lesson-uploader";
+import { FileAttachmentList } from "@/components/media/video-embed";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,6 +45,8 @@ import type {
   AssessmentAttempt,
   AssessmentStatus,
   AssessmentType,
+  BulkQuestionInput,
+  BulkQuestionParseResponse,
   PaginatedResponse,
   QuestionType,
   SubjectOffering,
@@ -66,6 +76,15 @@ export default function TeacherAssessmentsPage() {
   const [builderAssessmentId, setBuilderAssessmentId] = React.useState<
     string | null
   >(null);
+  const [builderTab, setBuilderTab] = React.useState<"single" | "bulk">("single");
+  const [bulkSource, setBulkSource] = React.useState<"file" | "paste">("file");
+  const [bulkFile, setBulkFile] = React.useState<File | null>(null);
+  const [bulkPasteText, setBulkPasteText] = React.useState("");
+  const [parsedPreview, setParsedPreview] =
+    React.useState<BulkQuestionParseResponse | null>(null);
+  const [previewQuestions, setPreviewQuestions] = React.useState<
+    BulkQuestionInput[]
+  >([]);
   const [qType, setQType] = React.useState<QuestionType>("single_choice");
   const [qPrompt, setQPrompt] = React.useState("");
   const [qPoints, setQPoints] = React.useState("2");
@@ -294,6 +313,120 @@ export default function TeacherAssessmentsPage() {
       );
     },
   });
+
+  const parseQuestionsMutation = useMutation({
+    mutationFn: async () => {
+      if (!builderAssessment) throw new Error("No assessment selected");
+      const formData = new FormData();
+      if (bulkSource === "file") {
+        if (!bulkFile) throw new Error("Choose a CSV, Excel (.xlsx), Word (.docx), or text file first.");
+        formData.append("file", bulkFile);
+      } else {
+        if (!bulkPasteText.trim()) throw new Error("Paste your numbered questions first.");
+        formData.append("raw_text", bulkPasteText);
+      }
+      return apiRequest<BulkQuestionParseResponse>(
+        `/offerings/${selectedOfferingId}/assessments/${builderAssessment.id}/questions/parse`,
+        {
+          method: "POST",
+          body: formData,
+        }
+      );
+    },
+    onSuccess: (res) => {
+      setParsedPreview(res);
+      setPreviewQuestions(res.questions);
+      if (res.valid_count > 0 && res.error_count === 0) {
+        toast.success(`Parsed ${res.valid_count} question(s) ready to import.`);
+      } else if (res.valid_count > 0) {
+        toast.warning(
+          `Parsed ${res.valid_count} valid question(s) with ${res.error_count} issue(s).`
+        );
+      } else {
+        toast.error("No valid questions found. Review the errors below.");
+      }
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof ApiClientError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Could not parse questions."
+      );
+    },
+  });
+
+  const bulkImportMutation = useMutation({
+    mutationFn: () => {
+      if (!builderAssessment) throw new Error("No assessment selected");
+      return apiRequest(
+        `/offerings/${selectedOfferingId}/assessments/${builderAssessment.id}/questions/bulk`,
+        {
+          method: "POST",
+          body: JSON.stringify({ questions: previewQuestions }),
+        }
+      );
+    },
+    onSuccess: () => {
+      toast.success(`Imported ${previewQuestions.length} question(s)!`);
+      setParsedPreview(null);
+      setPreviewQuestions([]);
+      setBulkFile(null);
+      setBulkPasteText("");
+      setBuilderTab("single");
+      invalidateAssessments();
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof ApiClientError
+          ? err.message
+          : "Could not import questions."
+      );
+    },
+  });
+
+  const deleteAttachmentMutation = useMutation({
+    mutationFn: ({
+      assessmentId,
+      fileId,
+    }: {
+      assessmentId: string;
+      fileId: string;
+    }) =>
+      apiRequest(
+        `/offerings/${selectedOfferingId}/assessments/${assessmentId}/attachments/${fileId}`,
+        { method: "DELETE" }
+      ),
+    onSuccess: () => {
+      toast.success("Attachment removed.");
+      invalidateAssessments();
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof ApiClientError
+          ? err.message
+          : "Could not remove attachment."
+      );
+    },
+  });
+
+  const downloadSampleQuestionsCsv = () => {
+    const csv = [
+      "question_type,prompt,option_a,option_b,option_c,option_d,correct_answers,points",
+      'single_choice,"What is the powerhouse of the cell?",Nucleus,Mitochondria,Ribosome,Vacuole,B,2',
+      'true_false,"Photosynthesis takes place in the chloroplasts.",True,False,,,A,1',
+      'multi_select,"Which of the following are prime numbers?",2,3,4,5,"A,B,D",3',
+      'short_answer,"Explain Newton\'s second law of motion with an example.",,,,,,5',
+    ].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "klasra-questions-template.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const gradeAttemptMutation = useMutation({
     mutationFn: () => {
@@ -679,6 +812,44 @@ export default function TeacherAssessmentsPage() {
                             </span>
                           )}
                         </div>
+
+                        {/* Exam Paper / Reference Document Attachments */}
+                        <div className="space-y-2 border-t border-border/60 pt-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                              <Paperclip className="h-3 w-3" />
+                              Exam Paper / Reference Files (PDF, Word, Photo)
+                            </p>
+                          </div>
+                          {a.attachments && a.attachments.length > 0 && (
+                            <div className="space-y-1.5">
+                              <FileAttachmentList files={a.attachments} />
+                              <div className="flex flex-wrap gap-1.5">
+                                {a.attachments.map((f) => (
+                                  <button
+                                    key={f.id}
+                                    type="button"
+                                    onClick={() =>
+                                      deleteAttachmentMutation.mutate({
+                                        assessmentId: a.id,
+                                        fileId: f.id,
+                                      })
+                                    }
+                                    disabled={deleteAttachmentMutation.isPending}
+                                    className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:border-destructive/40 hover:text-destructive transition"
+                                  >
+                                    <X className="h-3 w-3" />
+                                    Remove {f.original_filename}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          <AttachmentUploader
+                            uploadPath={`/offerings/${selectedOfferingId}/assessments/${a.id}/attachments`}
+                            onUploaded={invalidateAssessments}
+                          />
+                        </div>
                       </div>
                     ))
                   )}
@@ -713,8 +884,261 @@ export default function TeacherAssessmentsPage() {
 
           {builderAssessment && (
             <div className="mt-4 space-y-5">
-              {/* Add Question Form */}
-              <form
+              {/* Single Question vs Bulk Import Switcher */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center rounded-xl border border-border bg-muted/40 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setBuilderTab("single")}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                      builderTab === "single"
+                        ? "bg-card text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Single Question
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBuilderTab("bulk")}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                      builderTab === "bulk"
+                        ? "bg-card text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Bulk Import (CSV / Excel / Word / Paste)
+                  </button>
+                </div>
+
+                {builderTab === "bulk" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={downloadSampleQuestionsCsv}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Sample CSV
+                  </Button>
+                )}
+              </div>
+
+              {builderTab === "bulk" ? (
+                <div className="space-y-4 rounded-2xl border border-border bg-muted/35 p-4">
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBulkSource("file");
+                        setParsedPreview(null);
+                        setPreviewQuestions([]);
+                      }}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition",
+                        bulkSource === "file"
+                          ? "bg-primary text-primary-foreground"
+                          : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      Upload File (.csv, .xlsx, .docx, .txt)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBulkSource("paste");
+                        setParsedPreview(null);
+                        setPreviewQuestions([]);
+                      }}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition",
+                        bulkSource === "paste"
+                          ? "bg-primary text-primary-foreground"
+                          : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      Quick Paste from Word / Docs
+                    </button>
+                  </div>
+
+                  {bulkSource === "file" ? (
+                    <div className="space-y-2">
+                      <Label htmlFor="bulk-q-file">
+                        Choose question file (.csv, .xlsx, .docx, or .txt)
+                      </Label>
+                      <Input
+                        id="bulk-q-file"
+                        type="file"
+                        accept=".csv,.xlsx,.docx,.txt"
+                        onChange={(e) => {
+                          setBulkFile(e.target.files?.[0] || null);
+                          setParsedPreview(null);
+                          setPreviewQuestions([]);
+                        }}
+                      />
+                      <p className="text-[11px] text-muted-foreground">
+                        For spreadsheets, use columns{" "}
+                        <span className="font-mono">
+                          question_type, prompt, option_a..d, correct_answers, points
+                        </span>
+                        . For Word (.docx), number questions as{" "}
+                        <span className="font-mono">1. ...</span> with{" "}
+                        <span className="font-mono">A. / B. / Answer: B</span>.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <Label htmlFor="bulk-q-paste">
+                        Paste numbered questions
+                      </Label>
+                      <textarea
+                        id="bulk-q-paste"
+                        rows={7}
+                        value={bulkPasteText}
+                        onChange={(e) => {
+                          setBulkPasteText(e.target.value);
+                          setParsedPreview(null);
+                          setPreviewQuestions([]);
+                        }}
+                        placeholder={`1. What is the powerhouse of the cell? [2]\nA. Nucleus\nB. Mitochondria\nC. Ribosome\nD. Vacuole\nAnswer: B\n\n2. Explain Newton's second law of motion. [5]`}
+                        className="w-full rounded-xl border border-input bg-card px-3.5 py-2.5 font-mono text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={parseQuestionsMutation.isPending}
+                      onClick={() => parseQuestionsMutation.mutate()}
+                    >
+                      {parseQuestionsMutation.isPending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <ListChecks className="h-4 w-4" />
+                      )}
+                      Parse &amp; Preview
+                    </Button>
+
+                    {previewQuestions.length > 0 && (
+                      <Button
+                        type="button"
+                        disabled={bulkImportMutation.isPending}
+                        onClick={() => bulkImportMutation.mutate()}
+                      >
+                        {bulkImportMutation.isPending ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Upload className="h-4 w-4" />
+                        )}
+                        Import {previewQuestions.length} Question
+                        {previewQuestions.length === 1 ? "" : "s"}
+                      </Button>
+                    )}
+                  </div>
+
+                  {parsedPreview && (
+                    <div className="space-y-3 rounded-xl border border-border bg-card p-3.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <Badge variant="outline">
+                          Found: {parsedPreview.total_found}
+                        </Badge>
+                        <Badge variant="success">
+                          Valid: {previewQuestions.length}
+                        </Badge>
+                        {parsedPreview.error_count > 0 && (
+                          <Badge
+                            variant="accent"
+                            className="border-destructive/40 bg-destructive/10 text-destructive"
+                          >
+                            Errors: {parsedPreview.error_count}
+                          </Badge>
+                        )}
+                      </div>
+
+                      {parsedPreview.errors.length > 0 && (
+                        <div className="space-y-1 rounded-lg border border-destructive/30 bg-destructive/5 p-2.5 text-xs text-destructive">
+                          {parsedPreview.errors.map((err, i) => (
+                            <p key={i} className="flex items-start gap-1.5">
+                              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                <strong>Row/Q #{err.row_number}:</strong>{" "}
+                                {err.message}
+                              </span>
+                            </p>
+                          ))}
+                        </div>
+                      )}
+
+                      {previewQuestions.length > 0 && (
+                        <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
+                          {previewQuestions.map((pq, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-lg border border-border/70 bg-muted/25 p-2.5 text-xs"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-mono font-bold text-primary">
+                                      #{idx + 1}
+                                    </span>
+                                    <Badge variant="outline" className="text-[10px]">
+                                      {pq.question_type}
+                                    </Badge>
+                                    <Badge variant="secondary" className="font-mono text-[10px]">
+                                      {pq.points} pts
+                                    </Badge>
+                                    {pq.correct_answers &&
+                                      pq.correct_answers.length > 0 && (
+                                        <Badge variant="success" className="font-mono text-[10px]">
+                                          Ans: {pq.correct_answers.join(", ")}
+                                        </Badge>
+                                      )}
+                                  </div>
+                                  <p className="mt-1 font-medium text-foreground">
+                                    {pq.prompt}
+                                  </p>
+                                  {pq.options && pq.options.length > 0 && (
+                                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+                                      {pq.options.map((o) => (
+                                        <span key={o.key}>
+                                          <strong>{o.key}.</strong> {o.label}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  title="Remove from import"
+                                  onClick={() =>
+                                    setPreviewQuestions((prev) =>
+                                      prev.filter((_, i) => i !== idx)
+                                    )
+                                  }
+                                  className="shrink-0 rounded p-1 text-muted-foreground hover:text-destructive"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                /* Add Single Question Form */
+                <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (qPrompt.trim().length < 2) {
@@ -864,6 +1288,7 @@ export default function TeacherAssessmentsPage() {
                   Add Question
                 </Button>
               </form>
+              )}
 
               {/* Existing Questions */}
               <div className="space-y-2.5">

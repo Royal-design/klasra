@@ -74,6 +74,9 @@ class StoredFile(Base):
     submission_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("submissions.id", ondelete="CASCADE"), nullable=True, index=True
     )
+    assessment_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("assessments.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     storage_key: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     content_type: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -86,3 +89,4 @@ class StoredFile(Base):
     lesson = relationship("Lesson", back_populates="attachments", foreign_keys=[lesson_id], lazy="joined")
     assignment = relationship("Assignment", back_populates="attachments", foreign_keys=[assignment_id], lazy="joined")
     submission = relationship("Submission", back_populates="attachments", foreign_keys=[submission_id], lazy="joined")
+    assessment = relationship("Assessment", back_populates="attachments", foreign_keys=[assessment_id], lazy="joined")

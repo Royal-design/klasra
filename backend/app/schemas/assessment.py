@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.lesson import StoredFileSummary
 from app.schemas.normalizers import normalize_enum_str, normalize_required_text
 
 AssessmentType = Literal["quiz", "test", "exam"]
@@ -158,9 +159,27 @@ class AssessmentResponse(BaseModel):
     total_points: float
     question_count: int = 0
     questions: list[AssessmentQuestionResponse] = []
+    attachments: list[StoredFileSummary] = []
     published_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+class BulkQuestionRowError(BaseModel):
+    row_number: int
+    message: str
+
+
+class BulkQuestionParseResponse(BaseModel):
+    total_found: int
+    valid_count: int
+    error_count: int
+    questions: list[AssessmentQuestionCreateRequest] = []
+    errors: list[BulkQuestionRowError] = []
+
+
+class BulkQuestionCreateRequest(BaseModel):
+    questions: list[AssessmentQuestionCreateRequest] = Field(min_length=1, max_length=200)
 
 
 class AttemptAnswerInput(BaseModel):

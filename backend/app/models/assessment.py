@@ -90,6 +90,12 @@ class Assessment(Base):
         order_by="AssessmentQuestion.display_order.asc()",
         cascade="all, delete-orphan",
     )
+    attachments = relationship(
+        "StoredFile",
+        back_populates="assessment",
+        lazy="selectin",
+        order_by="StoredFile.created_at.asc()",
+    )
 
 
 class AssessmentQuestion(Base):

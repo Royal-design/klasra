@@ -1,9 +1,16 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import AuthContext, get_current_auth, verify_csrf
+from app.api.deps import (
+    AuthContext,
+    get_app_settings,
+    get_current_auth,
+    get_storage_backend,
+    verify_csrf,
+)
+from app.core.config import Settings
 from app.db.session import get_db
 from app.schemas.assessment import (
     AssessmentAnswerResponse,
@@ -13,9 +20,12 @@ from app.schemas.assessment import (
     AssessmentQuestionResponse,
     AssessmentResponse,
     AssessmentUpdateRequest,
+    BulkQuestionCreateRequest,
+    BulkQuestionParseResponse,
     GradeAttemptRequest,
     SubmitAttemptRequest,
 )
+from app.schemas.lesson import StoredFileSummary
 from app.schemas.pagination import (
     PaginatedResponse,
     PaginationParams,
@@ -23,6 +33,8 @@ from app.schemas.pagination import (
     get_pagination_params,
 )
 from app.services import assessment as assessment_service
+from app.services import assessment_import as assessment_import_service
+from app.services.file_storage import StorageBackend
 
 router = APIRouter(tags=["assessments-quizzes-exams"])
 
@@ -61,6 +73,7 @@ def _to_assessment_response(a, *, include_answers: bool) -> AssessmentResponse:
         total_points=a.total_points,
         question_count=len(questions),
         questions=[_to_question_response(q, include_answers=include_answers) for q in questions],
+        attachments=[StoredFileSummary.model_validate(f) for f in (a.attachments or [])],
         published_at=a.published_at,
         created_at=a.created_at,
         updated_at=a.updated_at,
@@ -225,6 +238,108 @@ def delete_question_endpoint(
         offering_id=offering_id,
         assessment_id=assessment_id,
         question_id=question_id,
+        actor_user_id=auth.user.id,
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/offerings/{offering_id}/assessments/{assessment_id}/questions/parse",
+    response_model=BulkQuestionParseResponse,
+    summary="Parse & preview questions from CSV, Excel (.xlsx), Word (.docx), or pasted text (Assigned Teacher)",
+)
+async def parse_bulk_questions_endpoint(
+    offering_id: uuid.UUID,
+    assessment_id: uuid.UUID,
+    file: UploadFile | None = File(default=None),
+    raw_text: str | None = Form(default=None),
+    auth: AuthContext = Depends(verify_csrf),
+    db: Session = Depends(get_db),
+) -> BulkQuestionParseResponse:
+    assessment_service.verify_teacher_can_manage_assessment(
+        db,
+        offering_id=offering_id,
+        assessment_id=assessment_id,
+        actor_user_id=auth.user.id,
+    )
+    file_bytes = await file.read() if file is not None else None
+    filename = file.filename if file is not None else None
+    return assessment_import_service.parse_questions_upload(
+        filename=filename,
+        file_bytes=file_bytes,
+        raw_text=raw_text,
+    )
+
+
+@router.post(
+    "/offerings/{offering_id}/assessments/{assessment_id}/questions/bulk",
+    response_model=list[AssessmentQuestionResponse],
+    status_code=status.HTTP_201_CREATED,
+    summary="Bulk-add validated questions to an assessment (Assigned Teacher)",
+)
+def bulk_add_questions_endpoint(
+    offering_id: uuid.UUID,
+    assessment_id: uuid.UUID,
+    payload: BulkQuestionCreateRequest,
+    auth: AuthContext = Depends(verify_csrf),
+    db: Session = Depends(get_db),
+) -> list[AssessmentQuestionResponse]:
+    created = assessment_service.bulk_add_questions_to_assessment(
+        db,
+        offering_id=offering_id,
+        assessment_id=assessment_id,
+        questions=payload.questions,
+        actor_user_id=auth.user.id,
+    )
+    return [_to_question_response(q, include_answers=True) for q in created]
+
+
+@router.post(
+    "/offerings/{offering_id}/assessments/{assessment_id}/attachments",
+    response_model=StoredFileSummary,
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload an exam paper, Word doc, PDF, or photo attachment to an assessment (Assigned Teacher)",
+)
+async def upload_assessment_attachment_endpoint(
+    offering_id: uuid.UUID,
+    assessment_id: uuid.UUID,
+    file: UploadFile = File(...),
+    auth: AuthContext = Depends(verify_csrf),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_app_settings),
+    storage_backend: StorageBackend = Depends(get_storage_backend),
+) -> StoredFileSummary:
+    content = await file.read()
+    stored = assessment_service.attach_file_to_assessment(
+        db,
+        offering_id=offering_id,
+        assessment_id=assessment_id,
+        actor_user_id=auth.user.id,
+        raw_filename=file.filename or "exam-paper",
+        content=content,
+        storage_backend=storage_backend,
+        max_bytes=settings.max_upload_bytes,
+    )
+    return StoredFileSummary.model_validate(stored)
+
+
+@router.delete(
+    "/offerings/{offering_id}/assessments/{assessment_id}/attachments/{file_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove an attachment from an assessment (Assigned Teacher)",
+)
+def delete_assessment_attachment_endpoint(
+    offering_id: uuid.UUID,
+    assessment_id: uuid.UUID,
+    file_id: uuid.UUID,
+    auth: AuthContext = Depends(verify_csrf),
+    db: Session = Depends(get_db),
+) -> Response:
+    assessment_service.delete_assessment_attachment(
+        db,
+        offering_id=offering_id,
+        assessment_id=assessment_id,
+        file_id=file_id,
         actor_user_id=auth.user.id,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

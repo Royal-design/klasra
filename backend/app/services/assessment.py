@@ -10,7 +10,8 @@ from app.models.assessment import (
     AssessmentAttempt,
     AssessmentQuestion,
 )
-from app.repositories import assessment_repo, grade_repo
+from app.models.lesson import StoredFile
+from app.repositories import assessment_repo, grade_repo, lesson_repo
 from app.schemas.assessment import (
     AssessmentCreateRequest,
     AssessmentQuestionCreateRequest,
@@ -19,6 +20,7 @@ from app.schemas.assessment import (
     SubmitAttemptRequest,
 )
 from app.services.audit import record_audit_event
+from app.services.file_storage import StorageBackend, save_uploaded_file
 from app.services.lesson import (
     _check_offering_read_access,
     _get_offering_and_check_teacher,
@@ -247,6 +249,165 @@ def delete_question_from_assessment(
     assessment.total_points = assessment_repo.recalculate_total_points(
         db, school_id=offering.school_id, assessment_id=assessment.id
     )
+    db.commit()
+
+
+def verify_teacher_can_manage_assessment(
+    db: Session,
+    *,
+    offering_id: uuid.UUID,
+    assessment_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+) -> Assessment:
+    offering = _get_offering_and_check_teacher(
+        db, offering_id=offering_id, user_id=actor_user_id
+    )
+    assessment = assessment_repo.get_assessment_for_offering(
+        db,
+        school_id=offering.school_id,
+        offering_id=offering.id,
+        assessment_id=assessment_id,
+    )
+    if assessment is None:
+        raise AppError(404, "ASSESSMENT_NOT_FOUND", "Assessment not found.")
+    return assessment
+
+
+def bulk_add_questions_to_assessment(
+    db: Session,
+    *,
+    offering_id: uuid.UUID,
+    assessment_id: uuid.UUID,
+    questions: list[AssessmentQuestionCreateRequest],
+    actor_user_id: uuid.UUID,
+) -> list[AssessmentQuestion]:
+    assessment = verify_teacher_can_manage_assessment(
+        db,
+        offering_id=offering_id,
+        assessment_id=assessment_id,
+        actor_user_id=actor_user_id,
+    )
+    existing_count = len(assessment.questions or [])
+    created: list[AssessmentQuestion] = []
+    for idx, q in enumerate(questions):
+        row = AssessmentQuestion(
+            school_id=assessment.school_id,
+            assessment_id=assessment.id,
+            question_type=q.question_type,
+            prompt=q.prompt.strip(),
+            options=[opt.model_dump() for opt in q.options] if q.options else None,
+            correct_answers=q.correct_answers,
+            points=q.points,
+            display_order=q.display_order if q.display_order > 0 else (existing_count + idx + 1),
+        )
+        db.add(row)
+        created.append(row)
+
+    db.flush()
+    assessment.total_points = assessment_repo.recalculate_total_points(
+        db, school_id=assessment.school_id, assessment_id=assessment.id
+    )
+    record_audit_event(
+        db,
+        action="assessment.questions_bulk_imported",
+        target_type="assessment",
+        target_id=assessment.id,
+        actor_user_id=actor_user_id,
+        school_id=assessment.school_id,
+        metadata={"imported_count": len(created), "total_points": assessment.total_points},
+    )
+    db.commit()
+    for row in created:
+        db.refresh(row)
+    return created
+
+
+def attach_file_to_assessment(
+    db: Session,
+    *,
+    offering_id: uuid.UUID,
+    assessment_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    raw_filename: str,
+    content: bytes,
+    storage_backend: StorageBackend,
+    max_bytes: int,
+) -> StoredFile:
+    assessment = verify_teacher_can_manage_assessment(
+        db,
+        offering_id=offering_id,
+        assessment_id=assessment_id,
+        actor_user_id=actor_user_id,
+    )
+    saved = save_uploaded_file(
+        storage_backend=storage_backend,
+        raw_filename=raw_filename,
+        content=content,
+        max_bytes=max_bytes,
+    )
+    stored = StoredFile(
+        school_id=assessment.school_id,
+        uploaded_by_user_id=actor_user_id,
+        assessment_id=assessment.id,
+        original_filename=saved.original_filename,
+        storage_key=saved.storage_key,
+        content_type=saved.content_type,
+        size_bytes=saved.size_bytes,
+        sha256_checksum=saved.sha256_checksum,
+    )
+    db.add(stored)
+    db.flush()
+
+    record_audit_event(
+        db,
+        action="assessment_attachment.uploaded",
+        target_type="stored_file",
+        target_id=stored.id,
+        actor_user_id=actor_user_id,
+        school_id=assessment.school_id,
+        metadata={
+            "assessment_id": str(assessment.id),
+            "size_bytes": stored.size_bytes,
+            "original_filename": stored.original_filename,
+        },
+    )
+    db.commit()
+    db.refresh(stored)
+    return stored
+
+
+def delete_assessment_attachment(
+    db: Session,
+    *,
+    offering_id: uuid.UUID,
+    assessment_id: uuid.UUID,
+    file_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+) -> None:
+    assessment = verify_teacher_can_manage_assessment(
+        db,
+        offering_id=offering_id,
+        assessment_id=assessment_id,
+        actor_user_id=actor_user_id,
+    )
+    stored = lesson_repo.get_stored_file_by_id(db, file_id=file_id)
+    if (
+        stored is None
+        or stored.assessment_id != assessment.id
+        or stored.school_id != assessment.school_id
+    ):
+        raise AppError(404, "FILE_NOT_FOUND", "Attachment not found.")
+
+    record_audit_event(
+        db,
+        action="assessment_attachment.deleted",
+        target_type="stored_file",
+        target_id=stored.id,
+        actor_user_id=actor_user_id,
+        school_id=assessment.school_id,
+        metadata={"assessment_id": str(assessment.id), "original_filename": stored.original_filename},
+    )
+    db.delete(stored)
     db.commit()
 
 

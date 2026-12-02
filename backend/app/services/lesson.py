@@ -130,6 +130,14 @@ def _authorize_file_access(
         )
         if not is_teacher and stored.submission.student_user_id != actor_user_id:
             raise AppError(403, "FORBIDDEN", "You do not have permission to download this file.")
+    elif stored.assessment_id is not None and stored.assessment is not None:
+        _offering, is_teacher = _check_offering_read_access(
+            db,
+            offering_id=stored.assessment.subject_offering_id,
+            user_id=actor_user_id,
+        )
+        if not is_teacher and stored.assessment.status not in {"published", "closed"}:
+            raise AppError(403, "FORBIDDEN", "You do not have permission to download this file.")
     else:
         raise AppError(403, "FORBIDDEN", "You do not have permission to download this file.")
 

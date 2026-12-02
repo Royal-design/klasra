@@ -450,9 +450,27 @@ export interface Assessment {
   total_points: number;
   question_count: number;
   questions: AssessmentQuestion[];
+  attachments?: StoredFileSummary[];
   published_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface BulkQuestionInput {
+  question_type: QuestionType | string;
+  prompt: string;
+  options: Array<{ key: string; label: string }> | null;
+  correct_answers: string[] | null;
+  points: number;
+  display_order: number;
+}
+
+export interface BulkQuestionParseResponse {
+  total_found: number;
+  valid_count: number;
+  error_count: number;
+  questions: BulkQuestionInput[];
+  errors: Array<{ row_number: number; message: string }>;
 }
 
 export interface AssessmentAnswer {
