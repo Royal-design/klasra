@@ -23,6 +23,7 @@ const PRIVATE_ROUTE_PATTERNS = [
   "/forgot-password",
   "/reset-password",
   "/staff/:path*",
+  "/accept-staff-invite",
 ];
 
 const nextConfig: NextConfig = {

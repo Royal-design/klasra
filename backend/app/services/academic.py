@@ -1419,3 +1419,45 @@ def withdraw_enrollment(
     db.commit()
     db.refresh(enrollment)
     return enrollment
+
+
+def delete_enrollment(
+    db: Session,
+    *,
+    school_id: uuid.UUID,
+    enrollment_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+) -> None:
+    """Permanently delete a non-active (withdrawn or transferred) enrollment."""
+    enrollment = academic_repo.get_enrollment(
+        db, school_id=school_id, enrollment_id=enrollment_id
+    )
+    if enrollment is None:
+        raise AppError(404, "ENROLLMENT_NOT_FOUND", "Enrollment not found.")
+
+    if enrollment.status == "active":
+        raise AppError(
+            409,
+            "ENROLLMENT_ACTIVE",
+            "Withdraw an active enrollment before deleting it.",
+        )
+
+    record_audit_event(
+        db,
+        action="enrollment.deleted",
+        target_type="enrollment",
+        target_id=enrollment.id,
+        actor_user_id=actor_user_id,
+        school_id=school_id,
+        metadata={
+            "student_user_id": str(enrollment.student_user_id),
+            "class_group_id": str(enrollment.class_group_id),
+            "previous_status": enrollment.status,
+            "effective_from": enrollment.effective_from.isoformat(),
+            "effective_to": (
+                enrollment.effective_to.isoformat() if enrollment.effective_to else None
+            ),
+        },
+    )
+    db.delete(enrollment)
+    db.commit()

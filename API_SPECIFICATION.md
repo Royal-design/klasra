@@ -135,6 +135,7 @@ All endpoints below require an active **`school_admin`** membership in `{school_
 | `POST` / `GET` | `/api/v1/schools/{school_id}/enrollments` | Enroll an active school student into a class group (and optional subject offering); list enrollments with filters (`student_user_id`, `class_group_id`, `status`). |
 | `POST` | `/api/v1/schools/{school_id}/enrollments/{enrollment_id}/transfer` | Mark active enrollment `transferred` with `effective_to` and create a new `active` enrollment row (history preserved, audited). |
 | `POST` | `/api/v1/schools/{school_id}/enrollments/{enrollment_id}/withdraw` | Mark active enrollment `withdrawn` with `effective_to` (history preserved, audited). |
+| `DELETE` | `/api/v1/schools/{school_id}/enrollments/{enrollment_id}` | Permanently delete a non-active (`withdrawn` or `transferred`) enrollment record (`409` if still `active`, audited). |
 
 ### Bulk Spreadsheet Import — School Admin (Slice 3 — `SCH-05`)
 

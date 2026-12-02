@@ -140,6 +140,7 @@ export default function SchoolAcademicsPage() {
   const [offDescription, setOffDescription] = React.useState("");
   const [offeringsPage, setOfferingsPage] = React.useState(1);
   const [enrollmentsPage, setEnrollmentsPage] = React.useState(1);
+  const [enrStatusFilter, setEnrStatusFilter] = React.useState("active");
 
   const [enrStudentId, setEnrStudentId] = React.useState("");
   const [enrClassId, setEnrClassId] = React.useState("");
@@ -216,11 +217,15 @@ export default function SchoolAcademicsPage() {
     enabled,
   });
   const enrollmentsQuery = useQuery<PaginatedResponse<Enrollment>>({
-    queryKey: ["school", schoolId, "enrollments", enrollmentsPage],
-    queryFn: () =>
-      apiRequest(
-        `/schools/${schoolId}/enrollments?page=${enrollmentsPage}&page_size=20`
-      ),
+    queryKey: ["school", schoolId, "enrollments", enrollmentsPage, enrStatusFilter],
+    queryFn: () => {
+      const params = new URLSearchParams({
+        page: String(enrollmentsPage),
+        page_size: "20",
+      });
+      if (enrStatusFilter) params.set("status", enrStatusFilter);
+      return apiRequest(`/schools/${schoolId}/enrollments?${params.toString()}`);
+    },
     enabled,
   });
   const teachersQuery = useQuery<PaginatedResponse<SchoolUser>>({
@@ -1817,17 +1822,39 @@ export default function SchoolAcademicsPage() {
               </Card>
 
               <Card className="lg:col-span-7">
-                <CardHeader>
+                <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <CardTitle className="text-base">
-                    Enrollments ({enrollments.length})
+                    Enrollments ({enrollmentsQuery.data?.meta.total ?? enrollments.length})
                   </CardTitle>
+                  <SelectField
+                    aria-label="Filter enrollments by status"
+                    value={enrStatusFilter}
+                    onChange={(e) => {
+                      setEnrStatusFilter(e.target.value);
+                      setEnrollmentsPage(1);
+                    }}
+                    className="h-9 w-40 text-xs"
+                  >
+                    <option value="active">Active</option>
+                    <option value="withdrawn">Withdrawn</option>
+                    <option value="transferred">Transferred</option>
+                    <option value="">All statuses</option>
+                  </SelectField>
                 </CardHeader>
                 <CardContent className="space-y-2.5">
                   {enrollments.length === 0 ? (
                     <EmptyState
                       icon={GraduationCap}
-                      title="No enrollments yet"
-                      description="Enroll active students into class groups to unlock their subject offerings."
+                      title={
+                        enrStatusFilter
+                          ? `No ${enrStatusFilter} enrollments`
+                          : "No enrollments yet"
+                      }
+                      description={
+                        enrStatusFilter === "active"
+                          ? "Enroll active students into class groups to unlock their subject offerings."
+                          : "Switch the status filter above to view other enrollment records."
+                      }
                     />
                   ) : (
                     enrollments.map((e) => (
@@ -1883,6 +1910,24 @@ export default function SchoolAcademicsPage() {
                                 Withdraw
                               </Button>
                             </>
+                          )}
+                          {e.status !== "active" && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Delete ${e.student_full_name || "enrollment"}`}
+                              className="text-muted-foreground hover:text-destructive"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  path: `/enrollments/${e.id}`,
+                                  label: `${e.student_full_name || "Student"} (${e.class_group_name || "Class"} · ${e.status})`,
+                                  typeName: "Enrollment Record",
+                                })
+                              }
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
                           )}
                         </div>
                       </div>

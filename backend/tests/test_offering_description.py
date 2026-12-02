@@ -310,3 +310,40 @@ def test_admin_can_edit_offering_class_subject_and_term(env):
     )
     assert res_clear.status_code == 200
     assert res_clear.json()["term_id"] is None
+
+
+def test_delete_non_active_enrollment_and_block_active_delete(env):
+    client, ids = env
+    admin_headers = _login(client, "principal@royal.edu", "SchoolAdminPass123!")
+    school_id = ids["school_id"]
+
+    # Fetch the active enrollment created in fixture
+    enr_list = client.get(
+        f"/api/v1/schools/{school_id}/enrollments?status=active"
+    ).json()["items"]
+    assert len(enr_list) == 1
+    enr_id = enr_list[0]["id"]
+
+    # Deleting an active enrollment must be blocked (409)
+    del_active = client.delete(
+        f"/api/v1/schools/{school_id}/enrollments/{enr_id}",
+        headers=admin_headers,
+    )
+    assert del_active.status_code == 409
+
+    # Withdraw first, then delete succeeds (204)
+    withdraw = client.post(
+        f"/api/v1/schools/{school_id}/enrollments/{enr_id}/withdraw",
+        headers=admin_headers,
+        json={"effective_date": "2026-09-02"},
+    )
+    assert withdraw.status_code == 200, withdraw.text
+
+    del_withdrawn = client.delete(
+        f"/api/v1/schools/{school_id}/enrollments/{enr_id}",
+        headers=admin_headers,
+    )
+    assert del_withdrawn.status_code == 204
+
+    remaining = client.get(f"/api/v1/schools/{school_id}/enrollments").json()["items"]
+    assert all(e["id"] != enr_id for e in remaining)

@@ -787,6 +787,24 @@ def withdraw_enrollment_endpoint(
     return _to_enrollment_response(enrollment)
 
 
+@router.delete(
+    "/enrollments/{enrollment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a withdrawn or transferred enrollment record (School Admin)",
+)
+def delete_enrollment_endpoint(
+    enrollment_id: uuid.UUID,
+    school_auth: SchoolAuthContext = Depends(require_school_admin),
+    db: Session = Depends(get_db),
+) -> None:
+    academic_service.delete_enrollment(
+        db,
+        school_id=school_auth.school.id,
+        enrollment_id=enrollment_id,
+        actor_user_id=school_auth.user.id,
+    )
+
+
 # --- Teacher Portal: Assigned Offerings & Offering Student Roster ---
 @teacher_academic_router.get(
     "/teacher/offerings",
