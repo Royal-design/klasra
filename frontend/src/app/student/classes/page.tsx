@@ -66,10 +66,12 @@ export default function StudentClassesPage() {
   const [activeTab, setActiveTab] = React.useState<ClassTab>("lessons");
   const [expandedModules, setExpandedModules] = React.useState<Record<string, boolean>>({});
   const [expandedLessons, setExpandedLessons] = React.useState<Record<string, boolean>>({});
+  const [expandedAssignments, setExpandedAssignments] = React.useState<Record<string, boolean>>({});
 
   React.useEffect(() => {
     setExpandedModules({});
     setExpandedLessons({});
+    setExpandedAssignments({});
   }, [selectedOfferingId]);
 
   // Assignment submission dialog
@@ -609,7 +611,7 @@ export default function StudentClassesPage() {
 
                   {/* 2. Assignments */}
                   {activeTab === "assignments" && (
-                    <div className="space-y-4">
+                    <div className="space-y-3">
                       {assignments.length === 0 ? (
                         <EmptyState
                           icon={ClipboardList}
@@ -617,53 +619,111 @@ export default function StudentClassesPage() {
                           description="Published assignments for this subject will appear here."
                         />
                       ) : (
-                        assignments.map((a) => (
-                          <Card key={a.id}>
-                            <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
-                              <div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <CardTitle className="text-base">
-                                    {a.title}
-                                  </CardTitle>
-                                  <Badge variant="outline" className="font-mono">
-                                    Max {a.max_score} pts
-                                  </Badge>
-                                </div>
-                                <p className="mt-1 text-xs text-muted-foreground">
-                                  {a.due_at
-                                    ? `Due ${a.due_at.slice(0, 10)}`
-                                    : "No due date"}{" "}
-                                  ·{" "}
-                                  {a.allow_resubmissions
-                                    ? "Resubmissions allowed"
-                                    : "Single submission"}
-                                </p>
-                              </div>
+                        <>
+                          {assignments.length > 1 && (
+                            <div className="flex justify-end">
                               <Button
                                 type="button"
+                                variant="ghost"
                                 size="sm"
                                 onClick={() => {
-                                  setSubmittingAssignment(a);
-                                  const savedDraft =
-                                    typeof window !== "undefined"
-                                      ? window.localStorage.getItem(
-                                          `klasra-draft-assignment-${a.id}`
-                                        ) || ""
-                                      : "";
-                                  setSubText(savedDraft);
-                                  setSubFile(null);
+                                  const allOpen = assignments.every(
+                                    (a, idx) => expandedAssignments[a.id] ?? idx === 0
+                                  );
+                                  const next: Record<string, boolean> = {};
+                                  for (const a of assignments) next[a.id] = !allOpen;
+                                  setExpandedAssignments(next);
                                 }}
                               >
-                                <Upload className="h-3.5 w-3.5" />
-                                Submit Work
+                                {assignments.every(
+                                  (a, idx) => expandedAssignments[a.id] ?? idx === 0
+                                )
+                                  ? "Collapse All Assignments"
+                                  : "Expand All Assignments"}
                               </Button>
-                            </CardHeader>
-                            <CardContent className="space-y-3">
-                              <FormattedText text={a.instructions} />
-                              <FileAttachmentList files={a.attachments} />
-                            </CardContent>
-                          </Card>
-                        ))
+                            </div>
+                          )}
+
+                          {assignments.map((a, idx) => {
+                            const isOpen = expandedAssignments[a.id] ?? idx === 0;
+                            return (
+                              <div
+                                key={a.id}
+                                className="overflow-hidden rounded-2xl border border-border bg-card"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedAssignments((prev) => ({
+                                        ...prev,
+                                        [a.id]: !isOpen,
+                                      }))
+                                    }
+                                    className="flex min-w-0 flex-1 items-start gap-2.5 text-left cursor-pointer"
+                                  >
+                                    {isOpen ? (
+                                      <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                                    ) : (
+                                      <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                                    )}
+                                    <div className="min-w-0">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <p className="text-sm font-bold text-foreground">
+                                          {a.title}
+                                        </p>
+                                        <Badge variant="outline" className="font-mono text-[10px]">
+                                          Max {a.max_score} pts
+                                        </Badge>
+                                        {a.attachments.length > 0 && (
+                                          <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                            <Paperclip className="h-2.5 w-2.5" />
+                                            {a.attachments.length} file
+                                            {a.attachments.length === 1 ? "" : "s"}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <p className="mt-1 text-xs text-muted-foreground">
+                                        {a.due_at
+                                          ? `Due ${a.due_at.slice(0, 10)}`
+                                          : "No due date"}{" "}
+                                        ·{" "}
+                                        {a.allow_resubmissions
+                                          ? "Resubmissions allowed"
+                                          : "Single submission"}
+                                      </p>
+                                    </div>
+                                  </button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => {
+                                      setSubmittingAssignment(a);
+                                      const savedDraft =
+                                        typeof window !== "undefined"
+                                          ? window.localStorage.getItem(
+                                              `klasra-draft-assignment-${a.id}`
+                                            ) || ""
+                                          : "";
+                                      setSubText(savedDraft);
+                                      setSubFile(null);
+                                    }}
+                                  >
+                                    <Upload className="h-3.5 w-3.5" />
+                                    Submit Work
+                                  </Button>
+                                </div>
+
+                                {isOpen && (
+                                  <div className="space-y-3 border-t border-border/60 bg-muted/15 px-4 py-4">
+                                    <FormattedText text={a.instructions} />
+                                    <FileAttachmentList files={a.attachments} />
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </>
                       )}
                     </div>
                   )}

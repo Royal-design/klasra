@@ -4,12 +4,15 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ClipboardList,
   Clock,
   Eye,
   EyeOff,
   FileText,
   Loader2,
+  Paperclip,
   Pencil,
   Plus,
   Save,
@@ -100,9 +103,13 @@ export default function TeacherAssignmentsPage() {
   }, [offerings, selectedOfferingId]);
 
   const [assignmentsPage, setAssignmentsPage] = React.useState(1);
+  const [expandedAssignments, setExpandedAssignments] = React.useState<
+    Record<string, boolean>
+  >({});
 
   React.useEffect(() => {
     setAssignmentsPage(1);
+    setExpandedAssignments({});
   }, [selectedOfferingId]);
 
   const assignmentsQuery = useQuery<PaginatedResponse<Assignment>>({
@@ -439,12 +446,33 @@ export default function TeacherAssignmentsPage() {
 
               {/* Assignments List */}
               <Card className="lg:col-span-7">
-                <CardHeader>
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
                   <CardTitle className="text-base">
-                    Assignments ({assignments.length})
+                    Assignments ({assignmentsQuery.data?.meta.total ?? assignments.length})
                   </CardTitle>
+                  {assignments.length > 1 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        const allOpen = assignments.every(
+                          (a, idx) => expandedAssignments[a.id] ?? idx === 0
+                        );
+                        const next: Record<string, boolean> = {};
+                        for (const a of assignments) next[a.id] = !allOpen;
+                        setExpandedAssignments(next);
+                      }}
+                    >
+                      {assignments.every(
+                        (a, idx) => expandedAssignments[a.id] ?? idx === 0
+                      )
+                        ? "Collapse All"
+                        : "Expand All"}
+                    </Button>
+                  )}
                 </CardHeader>
-                <CardContent className="space-y-4">
+                <CardContent className="space-y-3">
                   {assignmentsQuery.isLoading ? (
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -457,106 +485,134 @@ export default function TeacherAssignmentsPage() {
                       description="Create an assignment to collect text and file submissions from students."
                     />
                   ) : (
-                    assignments.map((a) => (
-                      <div
-                        key={a.id}
-                        className="space-y-3 rounded-2xl border border-border bg-muted/35 p-4"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="text-sm font-bold text-foreground">
-                                {a.title}
-                              </p>
-                              <Badge
-                                variant={
-                                  a.status === "published" ? "success" : "accent"
+                    assignments.map((a, idx) => {
+                      const isOpen = expandedAssignments[a.id] ?? idx === 0;
+                      return (
+                        <div
+                          key={a.id}
+                          className="overflow-hidden rounded-2xl border border-border bg-muted/30"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedAssignments((prev) => ({
+                                  ...prev,
+                                  [a.id]: !isOpen,
+                                }))
+                              }
+                              className="flex min-w-0 flex-1 items-start gap-2.5 text-left cursor-pointer"
+                            >
+                              {isOpen ? (
+                                <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                              ) : (
+                                <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                              )}
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="text-sm font-bold text-foreground">
+                                    {a.title}
+                                  </p>
+                                  <Badge
+                                    variant={
+                                      a.status === "published" ? "success" : "accent"
+                                    }
+                                    className="text-[10px]"
+                                  >
+                                    {a.status}
+                                  </Badge>
+                                  <Badge variant="outline" className="font-mono text-[10px]">
+                                    Max {a.max_score} pts
+                                  </Badge>
+                                  {a.attachments.length > 0 && (
+                                    <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                      <Paperclip className="h-2.5 w-2.5" />
+                                      {a.attachments.length}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                  <span className="inline-flex items-center gap-1">
+                                    <Clock className="h-3 w-3" />
+                                    {a.due_at
+                                      ? `Due ${a.due_at.slice(0, 10)}`
+                                      : "No due date"}
+                                  </span>
+                                  <span>·</span>
+                                  <span>
+                                    {a.allow_late_submissions
+                                      ? "Late allowed"
+                                      : "No late"}
+                                  </span>
+                                  <span>·</span>
+                                  <span>
+                                    {a.allow_resubmissions
+                                      ? "Resubmit allowed"
+                                      : "Single submit"}
+                                  </span>
+                                </p>
+                              </div>
+                            </button>
+
+                            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => {
+                                  setGradingAssignment(a);
+                                  setSelectedSubmissionId("");
+                                }}
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Review &amp; Grade
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  updateMutation.mutate({
+                                    assignmentId: a.id,
+                                    body: {
+                                      status:
+                                        a.status === "published"
+                                          ? "draft"
+                                          : "published",
+                                    },
+                                  })
                                 }
                               >
-                                {a.status}
-                              </Badge>
-                              <Badge variant="outline" className="font-mono">
-                                Max {a.max_score} pts
-                              </Badge>
+                                {a.status === "published" ? (
+                                  <EyeOff className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Eye className="h-3.5 w-3.5" />
+                                )}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Edit ${a.title}`}
+                                onClick={() => openEdit(a)}
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
                             </div>
-                            <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                              <span className="inline-flex items-center gap-1">
-                                <Clock className="h-3 w-3" />
-                                {a.due_at
-                                  ? `Due ${a.due_at.slice(0, 10)}`
-                                  : "No due date"}
-                              </span>
-                              <span>·</span>
-                              <span>
-                                {a.allow_late_submissions
-                                  ? "Late allowed"
-                                  : "No late"}
-                              </span>
-                              <span>·</span>
-                              <span>
-                                {a.allow_resubmissions
-                                  ? "Resubmit allowed"
-                                  : "Single submit"}
-                              </span>
-                            </p>
                           </div>
 
-                          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={() => {
-                                setGradingAssignment(a);
-                                setSelectedSubmissionId("");
-                              }}
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Review &amp; Grade
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() =>
-                                updateMutation.mutate({
-                                  assignmentId: a.id,
-                                  body: {
-                                    status:
-                                      a.status === "published"
-                                        ? "draft"
-                                        : "published",
-                                  },
-                                })
-                              }
-                            >
-                              {a.status === "published" ? (
-                                <EyeOff className="h-3.5 w-3.5" />
-                              ) : (
-                                <Eye className="h-3.5 w-3.5" />
-                              )}
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              aria-label={`Edit ${a.title}`}
-                              onClick={() => openEdit(a)}
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
+                          {isOpen && (
+                            <div className="space-y-3 border-t border-border/60 bg-background/40 px-4 py-3.5">
+                              <FormattedText text={a.instructions} />
+                              <FileAttachmentList files={a.attachments} />
+                              <AttachmentUploader
+                                uploadPath={`/offerings/${selectedOfferingId}/assignments/${a.id}/attachments`}
+                                onUploaded={invalidateAssignments}
+                              />
+                            </div>
+                          )}
                         </div>
-
-                        <FormattedText text={a.instructions} />
-
-                        <FileAttachmentList files={a.attachments} />
-
-                        <AttachmentUploader
-                          uploadPath={`/offerings/${selectedOfferingId}/assignments/${a.id}/attachments`}
-                          onUploaded={invalidateAssignments}
-                        />
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                   <PaginationBar
                     meta={assignmentsQuery.data?.meta}
