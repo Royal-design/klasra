@@ -40,6 +40,24 @@ class AssignmentUpdateRequest(BaseModel):
         return normalize_enum_str(value)
 
 
+class SubmissionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    school_id: uuid.UUID
+    assignment_id: uuid.UUID
+    student_user_id: uuid.UUID
+    student_full_name: str | None = None
+    student_email: str | None = None
+    version_number: int
+    is_latest: bool
+    text_content: str | None
+    is_late: bool
+    submitted_at: datetime
+    attachments: list[StoredFileSummary] = []
+    created_at: datetime
+
+
 class AssignmentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -57,23 +75,7 @@ class AssignmentResponse(BaseModel):
     status: str
     published_at: datetime | None
     attachments: list[StoredFileSummary] = []
+    my_submission_count: int = 0
+    my_latest_submission: SubmissionResponse | None = None
     created_at: datetime
     updated_at: datetime
-
-
-class SubmissionResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    school_id: uuid.UUID
-    assignment_id: uuid.UUID
-    student_user_id: uuid.UUID
-    student_full_name: str | None = None
-    student_email: str | None = None
-    version_number: int
-    is_latest: bool
-    text_content: str | None
-    is_late: bool
-    submitted_at: datetime
-    attachments: list[StoredFileSummary] = []
-    created_at: datetime

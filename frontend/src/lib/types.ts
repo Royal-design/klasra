@@ -339,6 +339,8 @@ export interface Assignment {
   status: "draft" | "published" | string;
   published_at: string | null;
   attachments: StoredFileSummary[];
+  my_submission_count?: number;
+  my_latest_submission?: Submission | null;
   created_at: string;
   updated_at: string;
 }

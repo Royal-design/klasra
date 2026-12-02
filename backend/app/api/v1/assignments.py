@@ -1,6 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import (
@@ -12,6 +13,7 @@ from app.api.deps import (
 )
 from app.core.config import Settings
 from app.db.session import get_db
+from app.models.assignment import Submission
 from app.schemas.assignment import (
     AssignmentCreateRequest,
     AssignmentResponse,
@@ -31,7 +33,12 @@ from app.services.file_storage import StorageBackend
 router = APIRouter(tags=["assignments-and-submissions"])
 
 
-def _to_assignment_response(assignment) -> AssignmentResponse:
+def _to_assignment_response(
+    assignment,
+    *,
+    my_submission_count: int = 0,
+    my_latest_submission=None,
+) -> AssignmentResponse:
     return AssignmentResponse(
         id=assignment.id,
         school_id=assignment.school_id,
@@ -50,6 +57,12 @@ def _to_assignment_response(assignment) -> AssignmentResponse:
             StoredFileSummary.model_validate(att)
             for att in (assignment.attachments or [])
         ],
+        my_submission_count=my_submission_count,
+        my_latest_submission=(
+            _to_submission_response(my_latest_submission)
+            if my_latest_submission is not None
+            else None
+        ),
         created_at=assignment.created_at,
         updated_at=assignment.updated_at,
     )
@@ -119,8 +132,38 @@ def list_assignments_endpoint(
         offset=pagination.offset,
         limit=pagination.page_size,
     )
+    assignment_ids = [a.id for a in items]
+    counts_by_assignment: dict[uuid.UUID, int] = {}
+    latest_by_assignment: dict[uuid.UUID, Submission] = {}
+    if assignment_ids:
+        my_subs = list(
+            db.scalars(
+                select(Submission)
+                .where(
+                    Submission.assignment_id.in_(assignment_ids),
+                    Submission.student_user_id == auth.user.id,
+                )
+                .order_by(Submission.version_number.desc())
+            ).all()
+        )
+        for sub in my_subs:
+            counts_by_assignment[sub.assignment_id] = (
+                counts_by_assignment.get(sub.assignment_id, 0) + 1
+            )
+            if sub.assignment_id not in latest_by_assignment:
+                latest_by_assignment[sub.assignment_id] = sub
+
     return build_paginated_response(
-        [_to_assignment_response(a) for a in items], total=total, pagination=pagination
+        [
+            _to_assignment_response(
+                a,
+                my_submission_count=counts_by_assignment.get(a.id, 0),
+                my_latest_submission=latest_by_assignment.get(a.id),
+            )
+            for a in items
+        ],
+        total=total,
+        pagination=pagination,
     )
 
 

@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
+  Eye,
   FileCheck2,
   Film,
   Loader2,
@@ -211,6 +212,9 @@ export default function StudentClassesPage() {
       setSubFile(null);
       queryClient.invalidateQueries({
         queryKey: ["student", "assignment", submittingAssignment?.id, "submissions"],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["student", "offering", selectedOfferingId, "assignments"],
       });
     },
     onError: (err) => {
@@ -646,6 +650,9 @@ export default function StudentClassesPage() {
 
                           {assignments.map((a, idx) => {
                             const isOpen = expandedAssignments[a.id] ?? idx === 0;
+                            const subCount = a.my_submission_count || 0;
+                            const hasSubmitted = subCount > 0;
+                            const isSingleLocked = hasSubmitted && !a.allow_resubmissions;
                             return (
                               <div
                                 key={a.id}
@@ -672,6 +679,19 @@ export default function StudentClassesPage() {
                                         <p className="text-sm font-bold text-foreground">
                                           {a.title}
                                         </p>
+                                        {hasSubmitted && (
+                                          <Badge variant="success" className="text-[10px]">
+                                            <CheckCircle2 className="h-3 w-3" />
+                                            {subCount > 1
+                                              ? `Submitted (v${subCount})`
+                                              : "Submitted"}
+                                          </Badge>
+                                        )}
+                                        {a.my_latest_submission?.is_late && (
+                                          <Badge variant="accent" className="text-[10px]">
+                                            Late
+                                          </Badge>
+                                        )}
                                         <Badge variant="outline" className="font-mono text-[10px]">
                                           Max {a.max_score} pts
                                         </Badge>
@@ -691,16 +711,22 @@ export default function StudentClassesPage() {
                                         {a.allow_resubmissions
                                           ? "Resubmissions allowed"
                                           : "Single submission"}
+                                        {a.my_latest_submission
+                                          ? ` · Turned in ${new Date(
+                                              a.my_latest_submission.submitted_at
+                                            ).toLocaleDateString()}`
+                                          : ""}
                                       </p>
                                     </div>
                                   </button>
                                   <Button
                                     type="button"
                                     size="sm"
+                                    variant={hasSubmitted ? "outline" : "default"}
                                     onClick={() => {
                                       setSubmittingAssignment(a);
                                       const savedDraft =
-                                        typeof window !== "undefined"
+                                        !isSingleLocked && typeof window !== "undefined"
                                           ? window.localStorage.getItem(
                                               `klasra-draft-assignment-${a.id}`
                                             ) || ""
@@ -709,8 +735,22 @@ export default function StudentClassesPage() {
                                       setSubFile(null);
                                     }}
                                   >
-                                    <Upload className="h-3.5 w-3.5" />
-                                    Submit Work
+                                    {isSingleLocked ? (
+                                      <>
+                                        <Eye className="h-3.5 w-3.5" />
+                                        View Submission
+                                      </>
+                                    ) : hasSubmitted ? (
+                                      <>
+                                        <Eye className="h-3.5 w-3.5" />
+                                        View / Resubmit
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Upload className="h-3.5 w-3.5" />
+                                        Submit Work
+                                      </>
+                                    )}
                                   </Button>
                                 </div>
 
@@ -805,7 +845,7 @@ export default function StudentClassesPage() {
         </div>
       )}
 
-      {/* Submit Assignment Dialog */}
+      {/* Submit / View Assignment Dialog */}
       <Dialog
         open={submittingAssignment !== null}
         onOpenChange={(open) => {
@@ -815,100 +855,135 @@ export default function StudentClassesPage() {
         }}
       >
         <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              Submit Work — {submittingAssignment?.title}
-            </DialogTitle>
-            <DialogDescription>
-              Type or paste your formatted answer below, and optionally attach a
-              supporting file (PDF, DOCX, PPTX, image, TXT — 10 MB max). Every
-              submission is versioned.
-            </DialogDescription>
-          </DialogHeader>
+          {(() => {
+            const existingCount = Math.max(
+              submittingAssignment?.my_submission_count || 0,
+              mySubmissions.length
+            );
+            const isLocked = Boolean(
+              submittingAssignment &&
+                !submittingAssignment.allow_resubmissions &&
+                existingCount > 0
+            );
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle>
+                    {isLocked
+                      ? `Your Submission — ${submittingAssignment?.title}`
+                      : `Submit Work — ${submittingAssignment?.title}`}
+                  </DialogTitle>
+                  <DialogDescription>
+                    {isLocked
+                      ? "This assignment allows a single submission. Your submitted work is shown below."
+                      : "Type or paste your formatted answer below, and optionally attach a supporting file (PDF, DOCX, PPTX, image, TXT — 10 MB max). Every submission is versioned."}
+                  </DialogDescription>
+                </DialogHeader>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!subText.trim() && !subFile) {
-                toast.error("Provide typed text or attach a file before submitting.");
-                return;
-              }
-              submitAssignmentMutation.mutate();
-            }}
-            className="mt-4 space-y-4"
-          >
-            <div className="space-y-1.5">
-              <Label htmlFor="stu-sub-text">
-                Write or paste your answer (no file required)
-              </Label>
-              <RichTextEditor
-                id="stu-sub-text"
-                rows={10}
-                placeholder="Write or paste your full answer here... Use the toolbar for headings, bold, lists, or formulas."
-                value={subText}
-                onChange={setSubText}
-                draftKey={
-                  submittingAssignment
-                    ? `klasra-draft-assignment-${submittingAssignment.id}`
-                    : undefined
-                }
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="stu-sub-file">Attach file (optional)</Label>
-              <input
-                id="stu-sub-file"
-                type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.txt,.docx,.pptx"
-                onChange={(e) => setSubFile(e.target.files?.[0] || null)}
-                className="block w-full text-xs text-muted-foreground file:mr-3 file:rounded-lg file:border-0 file:bg-primary/12 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary"
-              />
-            </div>
-            <Button
-              type="submit"
-              disabled={submitAssignmentMutation.isPending}
-              className="w-full"
-            >
-              {submitAssignmentMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Send className="h-4 w-4" />
-              )}
-              Submit Assignment
-            </Button>
-          </form>
-
-          {mySubmissions.length > 0 && (
-            <div className="mt-5 space-y-2 border-t border-border pt-4">
-              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Your Submission History ({mySubmissions.length})
-              </p>
-              {mySubmissions.map((s) => (
-                <div
-                  key={s.id}
-                  className="rounded-xl border border-border bg-muted/35 p-3 text-xs space-y-1.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-foreground">
-                      v{s.version_number} {s.is_latest ? "(Latest)" : ""}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      {s.is_late && <Badge variant="accent">Late</Badge>}
-                      <span className="text-muted-foreground">
-                        {new Date(s.submitted_at).toLocaleString()}
-                      </span>
+                {!isLocked && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!subText.trim() && !subFile) {
+                        toast.error(
+                          "Provide typed text or attach a file before submitting."
+                        );
+                        return;
+                      }
+                      submitAssignmentMutation.mutate();
+                    }}
+                    className="mt-4 space-y-4"
+                  >
+                    <div className="space-y-1.5">
+                      <Label htmlFor="stu-sub-text">
+                        Write or paste your answer (no file required)
+                      </Label>
+                      <RichTextEditor
+                        id="stu-sub-text"
+                        rows={10}
+                        placeholder="Write or paste your full answer here... Use the toolbar for headings, bold, lists, or formulas."
+                        value={subText}
+                        onChange={setSubText}
+                        draftKey={
+                          submittingAssignment
+                            ? `klasra-draft-assignment-${submittingAssignment.id}`
+                            : undefined
+                        }
+                      />
                     </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="stu-sub-file">Attach file (optional)</Label>
+                      <input
+                        id="stu-sub-file"
+                        type="file"
+                        accept=".pdf,.png,.jpg,.jpeg,.txt,.docx,.pptx"
+                        onChange={(e) => setSubFile(e.target.files?.[0] || null)}
+                        className="block w-full text-xs text-muted-foreground file:mr-3 file:rounded-lg file:border-0 file:bg-primary/12 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary"
+                      />
+                    </div>
+                    <Button
+                      type="submit"
+                      disabled={submitAssignmentMutation.isPending}
+                      className="w-full"
+                    >
+                      {submitAssignmentMutation.isPending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Send className="h-4 w-4" />
+                      )}
+                      {existingCount > 0 ? "Submit New Version" : "Submit Assignment"}
+                    </Button>
+                  </form>
+                )}
+
+                {mySubmissionsQuery.isLoading ? (
+                  <div className="mt-5 flex items-center gap-2 text-xs text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Loading your submission...
                   </div>
-                  {s.text_content && (
-                    <p className="whitespace-pre-wrap text-foreground/85">
-                      {s.text_content}
-                    </p>
-                  )}
-                  <FileAttachmentList files={s.attachments} />
-                </div>
-              ))}
-            </div>
-          )}
+                ) : (
+                  mySubmissions.length > 0 && (
+                    <div
+                      className={cn(
+                        "space-y-3",
+                        !isLocked ? "mt-5 border-t border-border pt-4" : "mt-4"
+                      )}
+                    >
+                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        {mySubmissions.length === 1
+                          ? "Submitted Work"
+                          : `Your Submission History (${mySubmissions.length})`}
+                      </p>
+                      {mySubmissions.map((s) => (
+                        <div
+                          key={s.id}
+                          className="rounded-xl border border-border bg-muted/35 p-4 text-xs space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-mono font-bold text-foreground">
+                              v{s.version_number} {s.is_latest ? "(Latest)" : ""}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {s.is_late && <Badge variant="accent">Late</Badge>}
+                              <span className="text-muted-foreground">
+                                {new Date(s.submitted_at).toLocaleString()}
+                              </span>
+                            </div>
+                          </div>
+                          {s.text_content && (
+                            <div className="rounded-lg border border-border bg-card p-3">
+                              <FormattedText text={s.text_content} />
+                            </div>
+                          )}
+                          <FileAttachmentList files={s.attachments} />
+                        </div>
+                      ))}
+                    </div>
+                  )
+                )}
+              </>
+            );
+          })()}
         </DialogContent>
       </Dialog>
 
