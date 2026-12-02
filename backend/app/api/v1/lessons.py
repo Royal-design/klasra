@@ -219,6 +219,7 @@ def complete_lesson_attachment_endpoint(
 )
 def download_file_endpoint(
     file_id: uuid.UUID,
+    inline: bool = Query(default=False, description="Set true for inline browser preview"),
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
     storage_backend: StorageBackend = Depends(get_storage_backend),
@@ -229,12 +230,31 @@ def download_file_endpoint(
         actor_user_id=auth.user.id,
         storage_backend=storage_backend,
     )
+    disposition = "inline" if inline else "attachment"
     return Response(
         content=file_bytes,
         media_type=stored.content_type,
         headers={
-            "Content-Disposition": f'attachment; filename="{stored.original_filename}"'
+            "Content-Disposition": f'{disposition}; filename="{stored.original_filename}"'
         },
+    )
+
+
+@router.get(
+    "/files/{file_id}/preview",
+    summary="Return safe structured preview content for DOCX and text files",
+)
+def preview_file_endpoint(
+    file_id: uuid.UUID,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+    storage_backend: StorageBackend = Depends(get_storage_backend),
+) -> dict:
+    return lesson_service.authorize_and_build_document_preview(
+        db,
+        file_id=file_id,
+        actor_user_id=auth.user.id,
+        storage_backend=storage_backend,
     )
 
 

@@ -493,11 +493,154 @@ def authorize_and_get_download_url(
             original_filename=stored.original_filename,
             mode="presigned",
         )
+    suffix = "?inline=true" if inline else ""
     return DownloadUrlResponse(
         file_id=stored.id,
-        url=f"/api/v1/files/{stored.id}/download",
+        url=f"/api/v1/files/{stored.id}/download{suffix}",
         expires_in_seconds=0,
         content_type=stored.content_type,
         original_filename=stored.original_filename,
         mode="proxy",
     )
+
+
+_WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_MAX_PREVIEW_CHARS = 100_000
+
+
+def _extract_docx_blocks(file_bytes: bytes) -> tuple[list[dict], bool]:
+    import io
+    import zipfile
+    import defusedxml.ElementTree as ET
+
+    blocks: list[dict] = []
+    total_chars = 0
+    truncated = False
+
+    with zipfile.ZipFile(io.BytesIO(file_bytes)) as zf:
+        if "word/document.xml" not in zf.namelist():
+            return [], False
+        xml_bytes = zf.read("word/document.xml")
+
+    root = ET.fromstring(xml_bytes)
+    body = root.find(f"{_WORD_NS}body")
+    if body is None:
+        return [], False
+
+    def _collect_text(el) -> str:
+        parts: list[str] = []
+        for node in el.iter():
+            tag = node.tag
+            if tag == f"{_WORD_NS}t" and node.text:
+                parts.append(node.text)
+            elif tag == f"{_WORD_NS}tab":
+                parts.append("    ")
+            elif tag == f"{_WORD_NS}br":
+                parts.append("\n")
+        return "".join(parts).strip()
+
+    for child in body:
+        if total_chars >= _MAX_PREVIEW_CHARS:
+            truncated = True
+            break
+
+        if child.tag == f"{_WORD_NS}p":
+            text = _collect_text(child)
+            if not text:
+                continue
+            p_style = child.find(f"{_WORD_NS}pPr/{_WORD_NS}pStyle")
+            style_val = (
+                p_style.attrib.get(f"{_WORD_NS}val", "") if p_style is not None else ""
+            ).lower()
+            if style_val.startswith("heading") or style_val == "title":
+                level = 1
+                if style_val.startswith("heading"):
+                    digits = "".join(ch for ch in style_val if ch.isdigit())
+                    if digits:
+                        level = min(max(int(digits), 1), 3)
+                blocks.append({"type": "heading", "level": level, "text": text})
+            else:
+                blocks.append({"type": "paragraph", "text": text})
+            total_chars += len(text)
+
+        elif child.tag == f"{_WORD_NS}tbl":
+            rows: list[list[str]] = []
+            for tr in child.findall(f"{_WORD_NS}tr"):
+                row_cells: list[str] = []
+                for tc in tr.findall(f"{_WORD_NS}tc"):
+                    cell_paras = [
+                        _collect_text(p)
+                        for p in tc.findall(f"{_WORD_NS}p")
+                    ]
+                    cell_text = "\n".join(p for p in cell_paras if p)
+                    row_cells.append(cell_text)
+                    total_chars += len(cell_text)
+                if any(row_cells):
+                    rows.append(row_cells)
+            if rows:
+                blocks.append({"type": "table", "rows": rows})
+
+    return blocks, truncated
+
+
+def authorize_and_build_document_preview(
+    db: Session,
+    *,
+    file_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    storage_backend: StorageBackend,
+) -> dict:
+    stored, file_bytes = authorize_and_fetch_file_bytes(
+        db,
+        file_id=file_id,
+        actor_user_id=actor_user_id,
+        storage_backend=storage_backend,
+    )
+    lower_name = stored.original_filename.lower()
+    ct = stored.content_type.lower()
+
+    if (
+        ct
+        == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        or lower_name.endswith(".docx")
+    ):
+        try:
+            blocks, truncated = _extract_docx_blocks(file_bytes)
+        except Exception:
+            raise AppError(
+                status_code=422,
+                code="PREVIEW_UNAVAILABLE",
+                message="Could not parse this Word document for preview. Please download it instead.",
+            )
+        return {
+            "file_id": str(stored.id),
+            "original_filename": stored.original_filename,
+            "content_type": stored.content_type,
+            "kind": "docx",
+            "blocks": blocks,
+            "text": None,
+            "truncated": truncated,
+        }
+
+    if ct.startswith("text/") or lower_name.endswith((".txt", ".csv", ".md")):
+        decoded = file_bytes.decode("utf-8", errors="replace")
+        truncated = len(decoded) > _MAX_PREVIEW_CHARS
+        return {
+            "file_id": str(stored.id),
+            "original_filename": stored.original_filename,
+            "content_type": stored.content_type,
+            "kind": "text",
+            "blocks": [],
+            "text": decoded[:_MAX_PREVIEW_CHARS],
+            "truncated": truncated,
+        }
+
+    return {
+        "file_id": str(stored.id),
+        "original_filename": stored.original_filename,
+        "content_type": stored.content_type,
+        "kind": "unsupported",
+        "blocks": [],
+        "text": None,
+        "truncated": False,
+    }
