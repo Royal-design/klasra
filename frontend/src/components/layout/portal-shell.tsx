@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   BookOpen,
@@ -38,6 +38,71 @@ interface NavItem {
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   badge?: string;
+}
+
+function SidebarNavLinks({
+  navItems,
+  pathname,
+  onNavigate,
+}: {
+  navItems: NavItem[];
+  pathname: string;
+  onNavigate: () => void;
+}) {
+  const searchParams = useSearchParams();
+  const currentTab = searchParams.get("tab");
+
+  return (
+    <>
+      {navItems.map((item) => {
+        const Icon = item.icon;
+        const [itemPath, itemQuery] = item.href.split("?");
+        const itemTab = itemQuery
+          ? new URLSearchParams(itemQuery).get("tab")
+          : null;
+        let isActive = false;
+        if (itemQuery) {
+          isActive = pathname === itemPath && currentTab === itemTab;
+        } else if (itemPath === "/parent/children") {
+          isActive = pathname === itemPath && !currentTab;
+        } else {
+          isActive =
+            pathname === itemPath ||
+            (itemPath !== "/dashboard" && pathname.startsWith(itemPath));
+        }
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            className={cn(
+              "flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
+              isActive
+                ? "bg-primary text-primary-foreground shadow-sm shadow-primary/25"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+            )}
+          >
+            <span className="flex items-center gap-2.5">
+              <Icon className="h-4 w-4 shrink-0" />
+              {item.label}
+            </span>
+            {item.badge && (
+              <span
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                  isActive
+                    ? "bg-primary-foreground/15 text-primary-foreground"
+                    : "bg-primary/10 text-primary"
+                )}
+              >
+                {item.badge}
+              </span>
+            )}
+          </Link>
+        );
+      })}
+    </>
+  );
 }
 
 export function PortalShell({ children }: { children: React.ReactNode }) {
@@ -129,15 +194,35 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       );
     }
 
-    const hasParentRole =
-      user.memberships.some((m) => m.role === "parent") || role === "parent";
+    const hasParentRole = Boolean(
+      user.has_guardian_links ||
+        user.memberships.some((m) => m.role === "parent") ||
+        role === "parent"
+    );
     if (hasParentRole) {
-      items.push({
-        label: "My Children",
-        href: "/parent/children",
-        icon: HeartHandshake,
-        badge: "Parent",
-      });
+      items.push(
+        {
+          label: "My Children",
+          href: "/parent/children",
+          icon: HeartHandshake,
+          badge: "Parent",
+        },
+        {
+          label: "Assignment Grades",
+          href: "/parent/children?tab=grades",
+          icon: ClipboardList,
+        },
+        {
+          label: "Quizzes & Exams",
+          href: "/parent/children?tab=assessments",
+          icon: FileCheck2,
+        },
+        {
+          label: "Attendance",
+          href: "/parent/children?tab=attendance",
+          icon: CalendarCheck2,
+        }
+      );
     }
 
     return items;
@@ -163,11 +248,15 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   }
 
   const activeMemberships = user.memberships.filter((m) => m.status === "active");
+  const isParentOnly = Boolean(
+    !user.is_platform_admin && !activeMembership && user.has_guardian_links
+  );
   const roleLabel = user.is_platform_admin
     ? "Platform Admin"
     : activeMembership?.role
         ?.replace("_", " ")
-        .replace(/\b\w/g, (c) => c.toUpperCase()) || "Account";
+        .replace(/\b\w/g, (c) => c.toUpperCase()) ||
+      (isParentOnly ? "Parent / Guardian" : "Account");
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
@@ -183,7 +272,12 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
               Klasra
             </p>
             <p className="truncate text-[11px] font-medium text-muted-foreground">
-              {activeMembership?.school_name || (user.is_platform_admin ? "Platform Ops" : "LMS Portal")}
+              {activeMembership?.school_name ||
+                (user.is_platform_admin
+                  ? "Platform Ops"
+                  : isParentOnly
+                  ? "Family Portal"
+                  : "LMS Portal")}
             </p>
           </div>
         </Link>
@@ -213,42 +307,13 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       )}
 
       <nav className="scrollbar-thin flex-1 space-y-1 overflow-y-auto px-3 py-4">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive =
-            pathname === item.href ||
-            (item.href !== "/dashboard" && pathname.startsWith(item.href));
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={() => setMobileOpen(false)}
-              className={cn(
-                "flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
-                isActive
-                  ? "bg-primary text-primary-foreground shadow-sm shadow-primary/25"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              )}
-            >
-              <span className="flex items-center gap-2.5">
-                <Icon className="h-4 w-4 shrink-0" />
-                {item.label}
-              </span>
-              {item.badge && (
-                <span
-                  className={cn(
-                    "rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                    isActive
-                      ? "bg-primary-foreground/15 text-primary-foreground"
-                      : "bg-primary/10 text-primary"
-                  )}
-                >
-                  {item.badge}
-                </span>
-              )}
-            </Link>
-          );
-        })}
+        <React.Suspense fallback={null}>
+          <SidebarNavLinks
+            navItems={navItems}
+            pathname={pathname}
+            onNavigate={() => setMobileOpen(false)}
+          />
+        </React.Suspense>
       </nav>
 
       <div className="shrink-0 space-y-1 border-t border-border bg-card p-3">

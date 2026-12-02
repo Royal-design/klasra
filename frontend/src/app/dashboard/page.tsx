@@ -136,13 +136,37 @@ export default function DashboardPage() {
       }
     );
   }
-  if (user?.memberships.some((m) => m.role === "parent" && m.status === "active")) {
-    quickActions.push({
-      title: "My Children",
-      description: "Track approved children's grades, exams, and attendance.",
-      href: "/parent/children",
-      icon: HeartHandshake,
-    });
+  const isParent = Boolean(
+    user?.has_guardian_links ||
+      user?.memberships.some((m) => m.role === "parent" && m.status === "active")
+  );
+  if (isParent) {
+    quickActions.push(
+      {
+        title: "My Children",
+        description: "Switch between your approved linked children across schools.",
+        href: "/parent/children",
+        icon: HeartHandshake,
+      },
+      {
+        title: "Assignment Grades",
+        description: "Review published assignment scores and teacher feedback.",
+        href: "/parent/children?tab=grades",
+        icon: ClipboardList,
+      },
+      {
+        title: "Quizzes & Exams",
+        description: "View published quiz, CA test, and exam assessment results.",
+        href: "/parent/children?tab=assessments",
+        icon: FileCheck2,
+      },
+      {
+        title: "Attendance",
+        description: "Track your child's attendance rate and daily roll call.",
+        href: "/parent/children?tab=attendance",
+        icon: CalendarCheck2,
+      }
+    );
   }
 
   return (
@@ -171,6 +195,10 @@ export default function DashboardPage() {
                           }${activeMembership.class_group_name}`
                         : ""
                     }`
+                  : isParent
+                  ? `Parent / Guardian · ${user?.approved_children_count ?? 0} approved child${
+                      (user?.approved_children_count ?? 0) === 1 ? "" : "ren"
+                    } linked`
                   : "Your account is active. Review your school memberships below."}
               </p>
             </div>
@@ -182,7 +210,8 @@ export default function DashboardPage() {
         </div>
 
         {/* Pending approval notice if any */}
-        {pendingMemberships.length > 0 && (
+        {(pendingMemberships.length > 0 ||
+          (user?.pending_guardian_links_count ?? 0) > 0) && (
           <Card className="border-amber-500/30 bg-amber-500/5">
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base text-amber-700 dark:text-amber-300">
@@ -190,8 +219,9 @@ export default function DashboardPage() {
                 Pending School Approval
               </CardTitle>
               <CardDescription>
-                One or more school memberships are awaiting approval from your
-                School Administrator before learning records become visible.
+                {(user?.pending_guardian_links_count ?? 0) > 0
+                  ? "One or more parent-child links are awaiting approval from your child's School Administrator before progress records become visible."
+                  : "One or more school memberships are awaiting approval from your School Administrator before learning records become visible."}
               </CardDescription>
             </CardHeader>
           </Card>

@@ -97,9 +97,9 @@ function PlatformAcceptForm() {
         <PasswordInput
           id="pa-new-pw"
           required
-          minLength={12}
+          minLength={8}
           autoComplete="new-password"
-          placeholder="Minimum 12 characters"
+          placeholder="Minimum 8 characters"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
@@ -113,7 +113,7 @@ function PlatformAcceptForm() {
         <PasswordInput
           id="pa-confirm-pw"
           required
-          minLength={12}
+          minLength={8}
           autoComplete="new-password"
           placeholder="Re-enter password"
           value={confirmPassword}

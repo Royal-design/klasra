@@ -51,7 +51,7 @@ class StudentEmailInviteCreateResponse(BaseModel):
 class StudentSelfRegisterRequest(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=200)
-    password: str = Field(min_length=12, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
     code_or_token: str = Field(min_length=6, max_length=256)
     student_reference: str | None = Field(default=None, max_length=100)
 

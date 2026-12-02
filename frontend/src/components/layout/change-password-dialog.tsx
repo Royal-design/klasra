@@ -103,7 +103,7 @@ export function ChangePasswordDialog({
             <PasswordInput
               id="cp-new"
               autoComplete="new-password"
-              placeholder="At least 12 characters"
+              placeholder="At least 8 characters"
               value={newPassword}
               hasError={Boolean(fieldErrors.newPassword)}
               onChange={(e) => setNewPassword(e.target.value)}

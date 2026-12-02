@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
   Award,
@@ -30,14 +31,31 @@ import { cn } from "@/lib/utils";
 
 type ParentTab = "grades" | "assessments" | "attendance";
 
-export default function ParentChildrenPage() {
+function ParentChildrenContent() {
   const { user } = useAuth();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
   const hasParentRole = Boolean(
-    user?.memberships.some((m) => m.role === "parent" && m.status === "active")
+    user?.has_guardian_links ||
+      user?.memberships.some((m) => m.role === "parent" && m.status === "active")
   );
 
   const [selectedStudentId, setSelectedStudentId] = React.useState("");
-  const [tab, setTab] = React.useState<ParentTab>("grades");
+  const [tab, setTab] = React.useState<ParentTab>(
+    tabParam === "assessments" || tabParam === "attendance" || tabParam === "grades"
+      ? tabParam
+      : "grades"
+  );
+
+  React.useEffect(() => {
+    if (
+      tabParam === "grades" ||
+      tabParam === "assessments" ||
+      tabParam === "attendance"
+    ) {
+      setTab(tabParam);
+    }
+  }, [tabParam]);
   const [gradesPage, setGradesPage] = React.useState(1);
   const [assessmentsPage, setAssessmentsPage] = React.useState(1);
   const [attendancePage, setAttendancePage] = React.useState(1);
@@ -436,5 +454,19 @@ export default function ParentChildrenPage() {
         </div>
       )}
     </PortalShell>
+  );
+}
+
+export default function ParentChildrenPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <PortalShell>
+          <GridCardsSkeleton cards={2} />
+        </PortalShell>
+      }
+    >
+      <ParentChildrenContent />
+    </React.Suspense>
   );
 }

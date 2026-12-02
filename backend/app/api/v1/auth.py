@@ -12,6 +12,7 @@ from app.api.deps import (
 from app.core.config import Settings
 from app.db.session import get_db
 from app.models.academic import Enrollment
+from app.models.guardian import GuardianLink
 from app.models.registration import StudentRegistrationRequest
 from app.schemas.auth import (
     ChangePasswordRequest,
@@ -97,6 +98,20 @@ def _build_user_profile(db: Session, user) -> UserProfile:
                 year_level_name=yl_name,
             )
         )
+    guardian_statuses = list(
+        db.scalars(
+            select(GuardianLink.status).where(
+                GuardianLink.parent_user_id == user.id,
+                GuardianLink.status.in_(("approved", "pending_approval")),
+            )
+        ).all()
+    )
+    approved_children_count = sum(1 for st in guardian_statuses if st == "approved")
+    pending_guardian_links_count = sum(
+        1 for st in guardian_statuses if st == "pending_approval"
+    )
+    has_guardian_links = (approved_children_count + pending_guardian_links_count) > 0
+
     return UserProfile(
         id=user.id,
         email=user.email,
@@ -104,6 +119,9 @@ def _build_user_profile(db: Session, user) -> UserProfile:
         is_platform_admin=user.is_platform_admin,
         is_active=user.is_active,
         memberships=summaries,
+        has_guardian_links=has_guardian_links,
+        approved_children_count=approved_children_count,
+        pending_guardian_links_count=pending_guardian_links_count,
     )
 
 

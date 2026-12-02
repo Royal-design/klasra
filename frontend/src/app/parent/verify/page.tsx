@@ -101,10 +101,15 @@ function ParentVerifyForm() {
         <PasswordInput
           id="password"
           autoComplete="new-password"
-          placeholder="At least 12 characters"
+          placeholder="At least 8 characters"
           value={password}
           hasError={Boolean(fieldErrors.password)}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (fieldErrors.password) {
+              setFieldErrors((prev) => ({ ...prev, password: "" }));
+            }
+          }}
         />
         {fieldErrors.password && (
           <p className="text-xs text-destructive">{fieldErrors.password}</p>

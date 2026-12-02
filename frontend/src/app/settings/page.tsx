@@ -134,7 +134,7 @@ export default function PersonalSettingsPage() {
                 <div>
                   <p className="font-semibold text-foreground">Password</p>
                   <p className="text-xs text-muted-foreground">
-                    Argon2id hashed · min 12 characters
+                    Argon2id hashed · min 8 characters
                   </p>
                 </div>
                 <Button

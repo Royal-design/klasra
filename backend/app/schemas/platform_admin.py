@@ -42,4 +42,4 @@ class PlatformAdminInviteResponse(BaseModel):
 
 class PlatformAdminInviteAcceptRequest(BaseModel):
     token: str = Field(min_length=16, max_length=256)
-    password: str = Field(min_length=12, max_length=128)
+    password: str = Field(min_length=8, max_length=128)

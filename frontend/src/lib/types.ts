@@ -19,6 +19,9 @@ export interface UserProfile {
   is_platform_admin: boolean;
   is_active: boolean;
   memberships: MembershipSummary[];
+  has_guardian_links?: boolean;
+  approved_children_count?: number;
+  pending_guardian_links_count?: number;
 }
 
 export interface LoginResponse {

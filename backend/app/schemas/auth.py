@@ -33,6 +33,9 @@ class UserProfile(BaseModel):
     is_platform_admin: bool
     is_active: bool
     memberships: list[MembershipSummary] = []
+    has_guardian_links: bool = False
+    approved_children_count: int = 0
+    pending_guardian_links_count: int = 0
 
 
 class LoginResponse(BaseModel):
@@ -46,12 +49,12 @@ class ForgotPasswordRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     token: str = Field(min_length=16, max_length=256)
-    new_password: str = Field(min_length=12, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
-    new_password: str = Field(min_length=12, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 class ProfileUpdateRequest(BaseModel):

@@ -98,7 +98,7 @@ function ResetPasswordForm() {
         <PasswordInput
           id="newPassword"
           autoComplete="new-password"
-          placeholder="At least 12 characters"
+          placeholder="At least 8 characters"
           value={newPassword}
           hasError={Boolean(fieldErrors.newPassword)}
           onChange={(e) => setNewPassword(e.target.value)}
@@ -147,7 +147,7 @@ export default function ResetPasswordPage() {
     <AuthShell
       badge="Set New Password"
       title="Create a new password"
-      subtitle="Choose a strong password of at least 12 characters."
+      subtitle="Choose a strong password of at least 8 characters."
       footer={
         <Link href="/login" className="font-semibold text-primary hover:underline">
           Back to Sign In

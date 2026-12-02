@@ -97,7 +97,7 @@ function StaffAcceptForm() {
         <PasswordInput
           id="password"
           autoComplete="new-password"
-          placeholder="At least 12 characters"
+          placeholder="At least 8 characters"
           value={password}
           hasError={Boolean(fieldErrors.password)}
           onChange={(e) => setPassword(e.target.value)}
