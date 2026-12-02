@@ -182,6 +182,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       items.push(
         { label: "My Classes", href: "/student/classes", icon: BookOpen },
         {
+          label: "Quizzes & Exams",
+          href: "/student/assessments",
+          icon: FileCheck2,
+        },
+        {
           label: "My Grades",
           href: "/student/grades",
           icon: ClipboardList,

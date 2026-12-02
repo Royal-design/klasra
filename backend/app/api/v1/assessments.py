@@ -51,12 +51,22 @@ def _to_question_response(q, *, include_answers: bool) -> AssessmentQuestionResp
     )
 
 
-def _to_assessment_response(a, *, include_answers: bool) -> AssessmentResponse:
+def _to_assessment_response(
+    a,
+    *,
+    include_answers: bool,
+    attempt_summary: dict | None = None,
+) -> AssessmentResponse:
     questions = a.questions or []
+    offering = a.subject_offering
+    subject = offering.subject if offering else None
+    summary = attempt_summary or {}
     return AssessmentResponse(
         id=a.id,
         school_id=a.school_id,
         subject_offering_id=a.subject_offering_id,
+        subject_name=subject.name if subject else None,
+        subject_code=subject.code if subject else None,
         created_by_user_id=a.created_by_user_id,
         author_full_name=a.author.full_name if a.author else None,
         title=a.title,
@@ -74,6 +84,12 @@ def _to_assessment_response(a, *, include_answers: bool) -> AssessmentResponse:
         question_count=len(questions),
         questions=[_to_question_response(q, include_answers=include_answers) for q in questions],
         attachments=[StoredFileSummary.model_validate(f) for f in (a.attachments or [])],
+        my_attempt_count=summary.get("my_attempt_count"),
+        my_in_progress_attempt_id=summary.get("my_in_progress_attempt_id"),
+        my_latest_attempt_status=summary.get("my_latest_attempt_status"),
+        my_latest_score=summary.get("my_latest_score"),
+        my_latest_max_score=summary.get("my_latest_max_score"),
+        my_latest_is_published=summary.get("my_latest_is_published"),
         published_at=a.published_at,
         created_at=a.created_at,
         updated_at=a.updated_at,
@@ -169,8 +185,94 @@ def list_assessments_endpoint(
         offset=pagination.offset,
         limit=pagination.page_size,
     )
+    summaries = (
+        {}
+        if is_teacher
+        else assessment_service.get_student_attempt_summaries(
+            db,
+            student_user_id=auth.user.id,
+            assessment_ids=[a.id for a in items],
+        )
+    )
     return build_paginated_response(
-        [_to_assessment_response(a, include_answers=is_teacher) for a in items],
+        [
+            _to_assessment_response(
+                a,
+                include_answers=is_teacher,
+                attempt_summary=summaries.get(a.id),
+            )
+            for a in items
+        ],
+        total=total,
+        pagination=pagination,
+    )
+
+
+@router.get(
+    "/assessments/{assessment_id}",
+    response_model=AssessmentResponse,
+    summary="Get a single assessment with questions and attachments (Assigned Teacher or Enrolled Student)",
+)
+def get_assessment_detail_endpoint(
+    assessment_id: uuid.UUID,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> AssessmentResponse:
+    assessment, is_teacher = assessment_service.get_assessment_detail(
+        db,
+        assessment_id=assessment_id,
+        actor_user_id=auth.user.id,
+    )
+    summaries = (
+        {}
+        if is_teacher
+        else assessment_service.get_student_attempt_summaries(
+            db,
+            student_user_id=auth.user.id,
+            assessment_ids=[assessment.id],
+        )
+    )
+    return _to_assessment_response(
+        assessment,
+        include_answers=is_teacher,
+        attempt_summary=summaries.get(assessment.id),
+    )
+
+
+@router.get(
+    "/students/me/available-assessments",
+    response_model=PaginatedResponse[AssessmentResponse],
+    summary="List all published/closed quizzes, tests, and exams across the student's enrolled subjects",
+)
+def list_student_available_assessments_endpoint(
+    assessment_type: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=100),
+    pagination: PaginationParams = Depends(get_pagination_params),
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> PaginatedResponse[AssessmentResponse]:
+    items, total = assessment_service.list_available_assessments_for_student(
+        db,
+        student_user_id=auth.user.id,
+        assessment_type=assessment_type,
+        q=q,
+        offset=pagination.offset,
+        limit=pagination.page_size,
+    )
+    summaries = assessment_service.get_student_attempt_summaries(
+        db,
+        student_user_id=auth.user.id,
+        assessment_ids=[a.id for a in items],
+    )
+    return build_paginated_response(
+        [
+            _to_assessment_response(
+                a,
+                include_answers=False,
+                attempt_summary=summaries.get(a.id),
+            )
+            for a in items
+        ],
         total=total,
         pagination=pagination,
     )

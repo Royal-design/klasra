@@ -118,9 +118,15 @@ export default function DashboardPage() {
     quickActions.push(
       {
         title: "My Classes",
-        description: "Read lessons, watch videos, submit work, and take exams.",
+        description: "Read lessons, watch videos, and submit assignments.",
         href: "/student/classes",
         icon: BookOpen,
+      },
+      {
+        title: "Quizzes & Exams",
+        description: "Take timed quizzes, CA tests, and exams in focus mode.",
+        href: "/student/assessments",
+        icon: FileCheck2,
       },
       {
         title: "My Grades & Results",

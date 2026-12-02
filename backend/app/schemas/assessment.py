@@ -143,6 +143,8 @@ class AssessmentResponse(BaseModel):
     id: uuid.UUID
     school_id: uuid.UUID
     subject_offering_id: uuid.UUID
+    subject_name: str | None = None
+    subject_code: str | None = None
     created_by_user_id: uuid.UUID | None
     author_full_name: str | None = None
     title: str
@@ -160,6 +162,12 @@ class AssessmentResponse(BaseModel):
     question_count: int = 0
     questions: list[AssessmentQuestionResponse] = []
     attachments: list[StoredFileSummary] = []
+    my_attempt_count: int | None = None
+    my_in_progress_attempt_id: uuid.UUID | None = None
+    my_latest_attempt_status: str | None = None
+    my_latest_score: float | None = None
+    my_latest_max_score: float | None = None
+    my_latest_is_published: bool | None = None
     published_at: datetime | None
     created_at: datetime
     updated_at: datetime

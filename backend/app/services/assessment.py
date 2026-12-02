@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
@@ -11,7 +12,8 @@ from app.models.assessment import (
     AssessmentQuestion,
 )
 from app.models.lesson import StoredFile
-from app.repositories import assessment_repo, grade_repo, lesson_repo
+from app.repositories import academic_repo, assessment_repo, grade_repo, lesson_repo, membership_repo
+from app.repositories.pagination import count_and_paginate_scalars
 from app.schemas.assessment import (
     AssessmentCreateRequest,
     AssessmentQuestionCreateRequest,
@@ -743,3 +745,105 @@ def list_child_published_assessment_results(
         offset=offset,
         limit=limit,
     )
+
+
+def get_student_attempt_summaries(
+    db: Session,
+    *,
+    student_user_id: uuid.UUID,
+    assessment_ids: list[uuid.UUID],
+) -> dict[uuid.UUID, dict]:
+    if not assessment_ids:
+        return {}
+    attempts = list(
+        db.scalars(
+            select(AssessmentAttempt)
+            .where(
+                AssessmentAttempt.student_user_id == student_user_id,
+                AssessmentAttempt.assessment_id.in_(assessment_ids),
+            )
+            .order_by(AssessmentAttempt.attempt_number.desc(), AssessmentAttempt.created_at.desc())
+        ).all()
+    )
+    by_assessment: dict[uuid.UUID, list[AssessmentAttempt]] = {}
+    for att in attempts:
+        by_assessment.setdefault(att.assessment_id, []).append(att)
+
+    summaries: dict[uuid.UUID, dict] = {}
+    for aid in assessment_ids:
+        rows = by_assessment.get(aid, [])
+        in_prog = next((r for r in rows if r.status == "in_progress"), None)
+        latest = rows[0] if rows else None
+        submitted_count = sum(1 for r in rows if r.status != "in_progress")
+        summaries[aid] = {
+            "my_attempt_count": submitted_count,
+            "my_in_progress_attempt_id": in_prog.id if in_prog else None,
+            "my_latest_attempt_status": latest.status if latest else None,
+            "my_latest_score": (
+                latest.total_score if (latest and latest.is_published) else None
+            ),
+            "my_latest_max_score": latest.max_score if latest else None,
+            "my_latest_is_published": latest.is_published if latest else None,
+        }
+    return summaries
+
+
+def get_assessment_detail(
+    db: Session,
+    *,
+    assessment_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+) -> tuple[Assessment, bool]:
+    assessment = assessment_repo.get_assessment_by_id(db, assessment_id=assessment_id)
+    if assessment is None:
+        raise AppError(404, "ASSESSMENT_NOT_FOUND", "Assessment not found.")
+    _offering, is_teacher = _check_offering_read_access(
+        db, offering_id=assessment.subject_offering_id, user_id=actor_user_id
+    )
+    if not is_teacher and assessment.status not in {"published", "closed"}:
+        raise AppError(403, "FORBIDDEN", "This assessment is not published yet.")
+    return assessment, is_teacher
+
+
+def list_available_assessments_for_student(
+    db: Session,
+    *,
+    student_user_id: uuid.UUID,
+    assessment_type: str | None = None,
+    q: str | None = None,
+    offset: int = 0,
+    limit: int = 20,
+) -> tuple[list[Assessment], int]:
+    memberships = membership_repo.list_user_memberships(db, user_id=student_user_id)
+    student_membership = next(
+        (m for m in memberships if m.role == "student" and m.status == "active"),
+        None,
+    )
+    if student_membership is None:
+        raise AppError(403, "FORBIDDEN", "Active student membership required.")
+
+    offerings, _ = academic_repo.list_student_subject_offerings(
+        db,
+        school_id=student_membership.school_id,
+        student_user_id=student_user_id,
+        offset=0,
+        limit=200,
+    )
+    offering_ids = [o.id for o in offerings]
+    if not offering_ids:
+        return [], 0
+
+    stmt = (
+        select(Assessment)
+        .where(
+            Assessment.school_id == student_membership.school_id,
+            Assessment.subject_offering_id.in_(offering_ids),
+            Assessment.status.in_(("published", "closed")),
+        )
+    )
+    if assessment_type:
+        stmt = stmt.where(Assessment.assessment_type == assessment_type.strip().lower())
+    if q and q.strip():
+        stmt = stmt.where(Assessment.title.ilike(f"%{q.strip()}%"))
+    stmt = stmt.order_by(Assessment.published_at.desc().nullslast(), Assessment.created_at.desc())
+    return count_and_paginate_scalars(db, stmt, offset=offset, limit=limit)

@@ -1,8 +1,10 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Award,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -15,6 +17,7 @@ import {
   Loader2,
   Paperclip,
   Play,
+  RotateCcw,
   Send,
   Upload,
 } from "lucide-react";
@@ -778,63 +781,104 @@ export default function StudentClassesPage() {
                           description="When your teacher publishes a quiz, CA test, or exam, you can take it here."
                         />
                       ) : (
-                        assessments.map((a) => (
-                          <Card key={a.id}>
-                            <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-5">
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <p className="text-sm font-bold text-foreground">
-                                    {a.title}
+                        assessments.map((a) => {
+                          const used = a.my_attempt_count ?? 0;
+                          const isInProgress = Boolean(a.my_in_progress_attempt_id);
+                          const isCompleted = !isInProgress && used >= a.max_attempts;
+                          const canStart =
+                            !isInProgress && !isCompleted && a.status === "published";
+
+                          return (
+                            <Card key={a.id}>
+                              <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-5">
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="text-sm font-bold text-foreground">
+                                      {a.title}
+                                    </p>
+                                    <Badge variant="outline" className="uppercase">
+                                      {a.assessment_type}
+                                    </Badge>
+                                    {isInProgress ? (
+                                      <Badge variant="accent">In Progress</Badge>
+                                    ) : isCompleted ? (
+                                      <Badge variant="success">
+                                        <CheckCircle2 className="mr-1 h-3 w-3" />
+                                        Completed
+                                      </Badge>
+                                    ) : (
+                                      <Badge
+                                        variant={
+                                          a.status === "published"
+                                            ? "success"
+                                            : "outline"
+                                        }
+                                      >
+                                        {a.status}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                                    <span className="font-mono">
+                                      {a.question_count} questions · {a.total_points} pts
+                                    </span>
+                                    <span>·</span>
+                                    <span className="inline-flex items-center gap-1">
+                                      <Clock className="h-3 w-3" />
+                                      {a.time_limit_minutes
+                                        ? `${a.time_limit_minutes} min`
+                                        : "Untimed"}
+                                    </span>
+                                    <span>·</span>
+                                    <span>
+                                      {used} / {a.max_attempts} attempt
+                                      {a.max_attempts === 1 ? "" : "s"} used
+                                    </span>
                                   </p>
-                                  <Badge variant="outline" className="uppercase">
-                                    {a.assessment_type}
-                                  </Badge>
-                                  <Badge
-                                    variant={
-                                      a.status === "published"
-                                        ? "success"
-                                        : "outline"
-                                    }
-                                  >
-                                    {a.status}
-                                  </Badge>
                                 </div>
-                                <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                  <span className="font-mono">
-                                    {a.question_count} questions · {a.total_points} pts
-                                  </span>
-                                  <span>·</span>
-                                  <span className="inline-flex items-center gap-1">
-                                    <Clock className="h-3 w-3" />
-                                    {a.time_limit_minutes
-                                      ? `${a.time_limit_minutes} min`
-                                      : "Untimed"}
-                                  </span>
-                                  <span>·</span>
-                                  <span>Max {a.max_attempts} attempt(s)</span>
-                                </p>
-                              </div>
-                              <Button
-                                type="button"
-                                size="sm"
-                                disabled={
-                                  a.status !== "published" ||
-                                  startAttemptMutation.isPending
-                                }
-                                onClick={() => startAttemptMutation.mutate(a)}
-                              >
-                                {startAttemptMutation.isPending ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Play className="h-3.5 w-3.5" />
-                                )}
-                                {a.status === "published"
-                                  ? "Start / Resume"
-                                  : "Closed"}
-                              </Button>
-                            </CardContent>
-                          </Card>
-                        ))
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {isInProgress && (
+                                    <Button asChild size="sm">
+                                      <Link href={`/student/assessments/${a.id}/take`}>
+                                        <RotateCcw className="h-3.5 w-3.5" />
+                                        Resume {a.assessment_type}
+                                      </Link>
+                                    </Button>
+                                  )}
+                                  {isCompleted &&
+                                    (a.my_latest_is_published &&
+                                    a.my_latest_score !== null &&
+                                    a.my_latest_score !== undefined ? (
+                                      <>
+                                        <Badge variant="success" className="font-mono">
+                                          Score: {a.my_latest_score} /{" "}
+                                          {a.my_latest_max_score ?? a.total_points}
+                                        </Badge>
+                                        <Button asChild size="sm" variant="outline">
+                                          <Link href="/student/grades">
+                                            <Award className="h-3.5 w-3.5" />
+                                            View Result
+                                          </Link>
+                                        </Button>
+                                      </>
+                                    ) : (
+                                      <Badge variant="outline">Awaiting Grade</Badge>
+                                    ))}
+                                  {canStart && (
+                                    <Button asChild size="sm">
+                                      <Link href={`/student/assessments/${a.id}/take`}>
+                                        <Play className="h-3.5 w-3.5" />
+                                        {used > 0
+                                          ? `Start Attempt ${used + 1} of ${a.max_attempts}`
+                                          : `Start ${a.assessment_type}`}
+                                      </Link>
+                                    </Button>
+                                  )}
+                                </div>
+                              </CardContent>
+                            </Card>
+                          );
+                        })
                       )}
                     </div>
                   )}

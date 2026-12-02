@@ -434,6 +434,8 @@ export interface Assessment {
   id: string;
   school_id: string;
   subject_offering_id: string;
+  subject_name?: string | null;
+  subject_code?: string | null;
   created_by_user_id: string | null;
   author_full_name: string | null;
   title: string;
@@ -451,6 +453,12 @@ export interface Assessment {
   question_count: number;
   questions: AssessmentQuestion[];
   attachments?: StoredFileSummary[];
+  my_attempt_count?: number | null;
+  my_in_progress_attempt_id?: string | null;
+  my_latest_attempt_status?: string | null;
+  my_latest_score?: number | null;
+  my_latest_max_score?: number | null;
+  my_latest_is_published?: boolean | null;
   published_at: string | null;
   created_at: string;
   updated_at: string;
