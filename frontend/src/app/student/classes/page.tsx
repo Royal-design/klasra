@@ -5,11 +5,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   ClipboardList,
   Clock,
   FileCheck2,
   Film,
   Loader2,
+  Paperclip,
   Play,
   Send,
   Upload,
@@ -60,6 +63,13 @@ export default function StudentClassesPage() {
 
   const [selectedOfferingId, setSelectedOfferingId] = React.useState("");
   const [activeTab, setActiveTab] = React.useState<ClassTab>("lessons");
+  const [expandedModules, setExpandedModules] = React.useState<Record<string, boolean>>({});
+  const [expandedLessons, setExpandedLessons] = React.useState<Record<string, boolean>>({});
+
+  React.useEffect(() => {
+    setExpandedModules({});
+    setExpandedLessons({});
+  }, [selectedOfferingId]);
 
   // Assignment submission dialog
   const [submittingAssignment, setSubmittingAssignment] =
@@ -428,7 +438,7 @@ export default function StudentClassesPage() {
 
                   {/* 1. Lessons */}
                   {activeTab === "lessons" && (
-                    <div className="space-y-6">
+                    <div className="space-y-3">
                       {lessons.length === 0 ? (
                         <EmptyState
                           icon={BookOpen}
@@ -436,48 +446,157 @@ export default function StudentClassesPage() {
                           description="Your teacher hasn't published any lessons for this subject yet."
                         />
                       ) : (
-                        groupedLessons.map((section) => (
-                          <div key={section.id} className="space-y-3">
-                            {modules.length > 0 && (
-                              <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-                                {section.title}
-                              </p>
-                            )}
-                            {section.items.map((lesson) => (
-                              <Card key={lesson.id}>
-                                <CardHeader>
-                                  <CardTitle className="text-base">
-                                    {lesson.title}
-                                  </CardTitle>
-                                  <p className="text-xs text-muted-foreground">
-                                    By {lesson.author_full_name || "Teacher"} ·{" "}
-                                    {lesson.published_at
-                                      ? new Date(lesson.published_at).toLocaleDateString()
-                                      : ""}
-                                  </p>
-                                </CardHeader>
-                                <CardContent className="space-y-4">
-                                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
-                                    {lesson.content}
-                                  </p>
-                                  {lesson.video_url && (
-                                    <div className="space-y-1.5">
-                                      <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                                        <Film className="h-3.5 w-3.5 text-primary" />
-                                        Lesson Video
-                                      </p>
-                                      <VideoEmbed
-                                        url={lesson.video_url}
-                                        title={lesson.title}
-                                      />
-                                    </div>
-                                  )}
-                                  <FileAttachmentList files={lesson.attachments} />
-                                </CardContent>
-                              </Card>
-                            ))}
-                          </div>
-                        ))
+                        <>
+                          {groupedLessons.length > 1 && (
+                            <div className="flex justify-end">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  const allOpen = groupedLessons.every(
+                                    (s, idx) => expandedModules[s.id] ?? idx === 0
+                                  );
+                                  const next: Record<string, boolean> = {};
+                                  for (const s of groupedLessons) {
+                                    next[s.id] = !allOpen;
+                                  }
+                                  setExpandedModules(next);
+                                }}
+                              >
+                                {groupedLessons.every(
+                                  (s, idx) => expandedModules[s.id] ?? idx === 0
+                                )
+                                  ? "Collapse All Modules"
+                                  : "Expand All Modules"}
+                              </Button>
+                            </div>
+                          )}
+
+                          {groupedLessons.map((section, sIdx) => {
+                            const isModOpen = expandedModules[section.id] ?? sIdx === 0;
+                            return (
+                              <div
+                                key={section.id}
+                                className="overflow-hidden rounded-2xl border border-border bg-card"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedModules((prev) => ({
+                                      ...prev,
+                                      [section.id]: !isModOpen,
+                                    }))
+                                  }
+                                  className="flex w-full items-center justify-between gap-2 bg-muted/35 px-4 py-3 text-left cursor-pointer hover:bg-muted/55 transition-colors"
+                                >
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    {isModOpen ? (
+                                      <ChevronDown className="h-4 w-4 shrink-0 text-primary" />
+                                    ) : (
+                                      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                    )}
+                                    <span className="truncate text-xs font-bold uppercase tracking-wider text-foreground">
+                                      {section.title}
+                                    </span>
+                                  </div>
+                                  <Badge variant="outline" className="shrink-0 font-mono text-[11px]">
+                                    {section.items.length} lesson
+                                    {section.items.length === 1 ? "" : "s"}
+                                  </Badge>
+                                </button>
+
+                                {isModOpen && (
+                                  <div className="divide-y divide-border">
+                                    {section.items.map((lesson, lIdx) => {
+                                      const isLessonOpen =
+                                        expandedLessons[lesson.id] ??
+                                        (sIdx === 0 && lIdx === 0);
+                                      return (
+                                        <div key={lesson.id} className="bg-background/40">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setExpandedLessons((prev) => ({
+                                                ...prev,
+                                                [lesson.id]: !isLessonOpen,
+                                              }))
+                                            }
+                                            className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left cursor-pointer hover:bg-muted/30 transition-colors"
+                                          >
+                                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                              {isLessonOpen ? (
+                                                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                              ) : (
+                                                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                                              )}
+                                              <div className="min-w-0 flex-1">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                  <p className="truncate text-sm font-semibold text-foreground">
+                                                    {lesson.title}
+                                                  </p>
+                                                  {lesson.video_url && (
+                                                    <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                                                      <Film className="h-2.5 w-2.5" />
+                                                      Video
+                                                    </span>
+                                                  )}
+                                                  {lesson.attachments.length > 0 && (
+                                                    <span className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                                      <Paperclip className="h-2.5 w-2.5" />
+                                                      {lesson.attachments.length} file
+                                                      {lesson.attachments.length === 1 ? "" : "s"}
+                                                    </span>
+                                                  )}
+                                                </div>
+                                              </div>
+                                            </div>
+                                            <span className="text-[11px] text-muted-foreground">
+                                              {lesson.published_at
+                                                ? new Date(
+                                                    lesson.published_at
+                                                  ).toLocaleDateString()
+                                                : ""}
+                                            </span>
+                                          </button>
+
+                                          {isLessonOpen && (
+                                            <div className="space-y-4 border-t border-border/60 bg-muted/15 px-4 py-4">
+                                              <p className="text-xs text-muted-foreground">
+                                                By {lesson.author_full_name || "Teacher"}
+                                                {lesson.published_at
+                                                  ? ` · Published ${new Date(
+                                                      lesson.published_at
+                                                    ).toLocaleDateString()}`
+                                                  : ""}
+                                              </p>
+                                              <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
+                                                {lesson.content}
+                                              </p>
+                                              {lesson.video_url && (
+                                                <div className="space-y-1.5">
+                                                  <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                                                    <Film className="h-3.5 w-3.5 text-primary" />
+                                                    Lesson Video
+                                                  </p>
+                                                  <VideoEmbed
+                                                    url={lesson.video_url}
+                                                    title={lesson.title}
+                                                  />
+                                                </div>
+                                              )}
+                                              <FileAttachmentList files={lesson.attachments} />
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </>
                       )}
                     </div>
                   )}
