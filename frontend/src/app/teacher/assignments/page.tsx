@@ -3,8 +3,11 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowRight,
+  Award,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ClipboardList,
   Clock,
@@ -12,10 +15,12 @@ import {
   EyeOff,
   FileText,
   Loader2,
+  PanelLeft,
   Paperclip,
   Pencil,
   Plus,
   Save,
+  Table2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PortalShell } from "@/components/layout/portal-shell";
@@ -49,6 +54,17 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+function suggestLetterGrade(score: number, maxScore: number): string {
+  if (!maxScore || maxScore <= 0 || Number.isNaN(score)) return "";
+  const pct = (score / maxScore) * 100;
+  if (pct >= 90) return "A+";
+  if (pct >= 80) return "A";
+  if (pct >= 70) return "B";
+  if (pct >= 60) return "C";
+  if (pct >= 50) return "D";
+  return "F";
+}
+
 export default function TeacherAssignmentsPage() {
   const { activeMembership } = useAuth();
   const isTeacher = activeMembership?.role === "teacher";
@@ -79,9 +95,17 @@ export default function TeacherAssignmentsPage() {
     "published"
   );
 
-  // Split-screen grading dialog
+  // Split-screen SpeedGrader & Grades Table dialog
   const [gradingAssignment, setGradingAssignment] =
     React.useState<Assignment | null>(null);
+  const [gradeViewMode, setGradeViewMode] = React.useState<
+    "speedgrader" | "table"
+  >("speedgrader");
+  const [gradeFilter, setGradeFilter] = React.useState<
+    "all" | "ungraded" | "graded" | "draft"
+  >("all");
+  const [isEditingGrade, setIsEditingGrade] = React.useState(false);
+  const [letterManuallyEdited, setLetterManuallyEdited] = React.useState(false);
   const [selectedSubmissionId, setSelectedSubmissionId] = React.useState("");
   const [gradeScore, setGradeScore] = React.useState("");
   const [gradeLetter, setGradeLetter] = React.useState("");
@@ -149,27 +173,101 @@ export default function TeacherAssignmentsPage() {
     return map;
   }, [grades]);
 
+  // Reset modal view/filter when opening a different assignment
+  React.useEffect(() => {
+    setGradeViewMode("speedgrader");
+    setGradeFilter("all");
+    setSelectedSubmissionId("");
+    setIsEditingGrade(false);
+    setLetterManuallyEdited(false);
+  }, [gradingAssignment?.id]);
+
+  // Live grading statistics for the open assignment
+  const gradingStats = React.useMemo(() => {
+    const total = submissions.length;
+    let graded = 0;
+    let drafts = 0;
+    let pctSum = 0;
+    for (const s of submissions) {
+      const g = gradeBySubmissionId.get(s.id);
+      if (g) {
+        graded += 1;
+        if (!g.is_published) drafts += 1;
+        if (g.max_score > 0) {
+          pctSum += (g.score / g.max_score) * 100;
+        }
+      }
+    }
+    const ungraded = total - graded;
+    const avgPct = graded > 0 ? Math.round((pctSum / graded) * 10) / 10 : null;
+    return { total, graded, ungraded, drafts, avgPct };
+  }, [submissions, gradeBySubmissionId]);
+
+  const filteredSubmissions = React.useMemo(() => {
+    if (gradeFilter === "ungraded") {
+      return submissions.filter((s) => !gradeBySubmissionId.has(s.id));
+    }
+    if (gradeFilter === "graded") {
+      return submissions.filter((s) => gradeBySubmissionId.has(s.id));
+    }
+    if (gradeFilter === "draft") {
+      return submissions.filter((s) => {
+        const g = gradeBySubmissionId.get(s.id);
+        return Boolean(g && !g.is_published);
+      });
+    }
+    return submissions;
+  }, [submissions, gradeBySubmissionId, gradeFilter]);
+
   const selectedSubmission =
-    submissions.find((s) => s.id === selectedSubmissionId) || submissions[0] || null;
+    filteredSubmissions.find((s) => s.id === selectedSubmissionId) ||
+    filteredSubmissions[0] ||
+    null;
+
+  const selectedGrade = selectedSubmission
+    ? gradeBySubmissionId.get(selectedSubmission.id) || null
+    : null;
+
+  const currentSubmissionIdx = selectedSubmission
+    ? filteredSubmissions.findIndex((s) => s.id === selectedSubmission.id)
+    : -1;
+  const hasPrevSubmission = currentSubmissionIdx > 0;
+  const hasNextSubmission =
+    currentSubmissionIdx >= 0 &&
+    currentSubmissionIdx < filteredSubmissions.length - 1;
+
+  const populateGradeForm = React.useCallback((existing: Grade | null) => {
+    if (existing) {
+      setGradeScore(String(existing.score));
+      setGradeLetter(existing.letter_grade || "");
+      setGradeFeedback(existing.feedback || "");
+      setGradePublished(existing.is_published);
+      setIsEditingGrade(false);
+      setLetterManuallyEdited(Boolean(existing.letter_grade));
+    } else {
+      setGradeScore("");
+      setGradeLetter("");
+      setGradeFeedback("");
+      setGradePublished(true);
+      setIsEditingGrade(true);
+      setLetterManuallyEdited(false);
+    }
+  }, []);
 
   React.useEffect(() => {
     if (!selectedSubmission) return;
     if (selectedSubmission.id !== selectedSubmissionId) {
       setSelectedSubmissionId(selectedSubmission.id);
     }
-    const existing = gradeBySubmissionId.get(selectedSubmission.id);
-    if (existing) {
-      setGradeScore(String(existing.score));
-      setGradeLetter(existing.letter_grade || "");
-      setGradeFeedback(existing.feedback || "");
-      setGradePublished(existing.is_published);
-    } else {
-      setGradeScore("");
-      setGradeLetter("");
-      setGradeFeedback("");
-      setGradePublished(true);
-    }
-  }, [selectedSubmission, selectedSubmissionId, gradeBySubmissionId]);
+    populateGradeForm(gradeBySubmissionId.get(selectedSubmission.id) || null);
+  }, [
+    selectedSubmission?.id,
+    selectedGrade?.updated_at,
+    populateGradeForm,
+    gradeBySubmissionId,
+    selectedSubmissionId,
+    selectedSubmission,
+  ]);
 
   const invalidateAssignments = () => {
     queryClient.invalidateQueries({
@@ -237,25 +335,37 @@ export default function TeacherAssignmentsPage() {
   });
 
   const gradeMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async (opts?: { advanceNext?: boolean }) => {
       if (!selectedSubmission) throw new Error("No submission selected");
-      return apiRequest<Grade>(`/submissions/${selectedSubmission.id}/grade`, {
-        method: "PUT",
-        body: JSON.stringify({
-          score: Number(gradeScore),
-          letter_grade: gradeLetter.trim() || null,
-          feedback: gradeFeedback.trim() || null,
-          is_published: gradePublished,
-        }),
-      });
+      const nextSubId =
+        opts?.advanceNext && hasNextSubmission
+          ? filteredSubmissions[currentSubmissionIdx + 1]?.id
+          : undefined;
+      const saved = await apiRequest<Grade>(
+        `/submissions/${selectedSubmission.id}/grade`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            score: Number(gradeScore),
+            letter_grade: gradeLetter.trim() || null,
+            feedback: gradeFeedback.trim() || null,
+            is_published: gradePublished,
+          }),
+        }
+      );
+      return { saved, nextSubId };
     },
-    onSuccess: () => {
+    onSuccess: ({ nextSubId }) => {
       toast.success(
         gradePublished ? "Grade published to student & parents." : "Draft grade saved."
       );
+      setIsEditingGrade(false);
       queryClient.invalidateQueries({
         queryKey: ["assignment", gradingAssignment?.id, "grades"],
       });
+      if (nextSubId) {
+        setSelectedSubmissionId(nextSubId);
+      }
     },
     onError: (err) => {
       toast.error(
@@ -263,6 +373,22 @@ export default function TeacherAssignmentsPage() {
       );
     },
   });
+
+  const handleSaveGrade = (advanceNext = false) => {
+    const numericScore = Number(gradeScore);
+    if (
+      gradeScore === "" ||
+      Number.isNaN(numericScore) ||
+      numericScore < 0 ||
+      (gradingAssignment && numericScore > gradingAssignment.max_score)
+    ) {
+      toast.error(
+        `Score must be between 0 and ${gradingAssignment?.max_score}.`
+      );
+      return;
+    }
+    gradeMutation.mutate({ advanceNext });
+  };
 
   const openEdit = (a: Assignment) => {
     setEditing(a);
@@ -625,26 +751,64 @@ export default function TeacherAssignmentsPage() {
         </div>
       )}
 
-      {/* Split-Screen Grading Dialog */}
+      {/* SpeedGrader & Grades Table Dialog */}
       <Dialog
         open={gradingAssignment !== null}
         onOpenChange={(open) => {
           if (!open) setGradingAssignment(null);
         }}
       >
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-5xl max-h-[92vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>
-              Grade Submissions — {gradingAssignment?.title}
-            </DialogTitle>
-            <DialogDescription>
-              Max score: {gradingAssignment?.max_score} pts · Review student work on
-              the left and save draft or published grades on the right.
-            </DialogDescription>
+            <div className="flex flex-wrap items-start justify-between gap-3 pr-6">
+              <div>
+                <DialogTitle className="flex items-center gap-2">
+                  <Award className="h-5 w-5 text-primary" />
+                  <span>{gradingAssignment?.title}</span>
+                </DialogTitle>
+                <DialogDescription className="mt-1">
+                  Max score: {gradingAssignment?.max_score} pts ·{" "}
+                  {gradingAssignment?.allow_resubmissions
+                    ? "Multiple submissions allowed"
+                    : "Single submission"}
+                </DialogDescription>
+              </div>
+
+              {submissions.length > 0 && (
+                <div className="inline-flex items-center rounded-xl border border-border bg-muted/40 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setGradeViewMode("speedgrader")}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                      gradeViewMode === "speedgrader"
+                        ? "bg-card text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <PanelLeft className="h-3.5 w-3.5" />
+                    SpeedGrader
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGradeViewMode("table")}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                      gradeViewMode === "table"
+                        ? "bg-card text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Table2 className="h-3.5 w-3.5" />
+                    Grades Table
+                  </button>
+                </div>
+              )}
+            </div>
           </DialogHeader>
 
           {submissionsQuery.isLoading ? (
-            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+            <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
               Loading student submissions...
             </div>
@@ -657,161 +821,657 @@ export default function TeacherAssignmentsPage() {
               />
             </div>
           ) : (
-            <div className="mt-4 grid gap-5 lg:grid-cols-12">
-              {/* Left Pane: Submission List & Content */}
-              <div className="space-y-4 lg:col-span-7">
-                <div className="space-y-1.5">
-                  <Label htmlFor="sub-select">
-                    Student submission ({submissions.length})
-                  </Label>
-                  <SelectField
-                    id="sub-select"
-                    value={selectedSubmission?.id || ""}
-                    onChange={(e) => setSelectedSubmissionId(e.target.value)}
-                  >
-                    {submissions.map((s) => {
-                      const g = gradeBySubmissionId.get(s.id);
-                      return (
-                        <option key={s.id} value={s.id}>
-                          {s.student_full_name || s.student_email} · v
-                          {s.version_number}
-                          {s.is_late ? " (Late)" : ""}
-                          {g
-                            ? ` — ${g.score}/${g.max_score} (${g.is_published ? "Published" : "Draft"})`
-                            : " — Ungraded"}
-                        </option>
-                      );
-                    })}
-                  </SelectField>
+            <div className="mt-2 space-y-4">
+              {/* Top Progress Strip */}
+              <div className="rounded-2xl border border-border bg-muted/25 p-3.5">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="rounded-xl border border-border/60 bg-card px-3 py-2">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Submitted
+                    </p>
+                    <p className="mt-0.5 font-mono text-lg font-bold text-foreground">
+                      {gradingStats.total}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border/60 bg-card px-3 py-2">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Graded
+                    </p>
+                    <p className="mt-0.5 font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                      {gradingStats.graded}
+                      <span className="ml-1 text-xs font-normal text-muted-foreground">
+                        / {gradingStats.total}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border/60 bg-card px-3 py-2">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Ungraded
+                    </p>
+                    <p
+                      className={cn(
+                        "mt-0.5 font-mono text-lg font-bold",
+                        gradingStats.ungraded > 0
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      {gradingStats.ungraded}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border/60 bg-card px-3 py-2">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Average Score
+                    </p>
+                    <p className="mt-0.5 font-mono text-lg font-bold text-primary">
+                      {gradingStats.avgPct !== null
+                        ? `${gradingStats.avgPct}%`
+                        : "—"}
+                    </p>
+                  </div>
                 </div>
 
-                {selectedSubmission && (
-                  <div className="space-y-3 rounded-2xl border border-border bg-muted/35 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-bold text-foreground">
-                          {selectedSubmission.student_full_name}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          Submitted{" "}
-                          {new Date(selectedSubmission.submitted_at).toLocaleString()}
-                        </p>
-                      </div>
-                      <div className="flex gap-1.5">
-                        <Badge variant="outline" className="font-mono">
-                          v{selectedSubmission.version_number}
-                        </Badge>
-                        {selectedSubmission.is_late && (
-                          <Badge variant="accent">Late</Badge>
+                {/* Progress Bar + Filter Pills */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: "all", label: "All", count: gradingStats.total },
+                        {
+                          id: "ungraded",
+                          label: "Ungraded",
+                          count: gradingStats.ungraded,
+                        },
+                        {
+                          id: "graded",
+                          label: "Graded",
+                          count: gradingStats.graded,
+                        },
+                        {
+                          id: "draft",
+                          label: "Drafts",
+                          count: gradingStats.drafts,
+                        },
+                      ] as const
+                    ).map((pill) => (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => setGradeFilter(pill.id)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition",
+                          gradeFilter === pill.id
+                            ? "bg-primary text-primary-foreground shadow-sm"
+                            : "bg-card text-muted-foreground border border-border hover:text-foreground"
                         )}
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl border border-border bg-card p-3.5 text-sm text-foreground">
-                      {selectedSubmission.text_content ? (
-                        <FormattedText text={selectedSubmission.text_content} />
-                      ) : (
-                        <span className="italic text-muted-foreground">
-                          No typed text content submitted.
+                      >
+                        {pill.label}
+                        <span
+                          className={cn(
+                            "rounded-full px-1.5 py-0.2 font-mono text-[10px]",
+                            gradeFilter === pill.id
+                              ? "bg-primary-foreground/20 text-primary-foreground"
+                              : "bg-muted text-muted-foreground"
+                          )}
+                        >
+                          {pill.count}
                         </span>
-                      )}
-                    </div>
-
-                    <FileAttachmentList files={selectedSubmission.attachments} />
+                      </button>
+                    ))}
                   </div>
-                )}
+
+                  <div className="flex items-center gap-2">
+                    <div className="h-2 w-28 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-emerald-500 transition-all"
+                        style={{
+                          width: `${
+                            gradingStats.total > 0
+                              ? Math.round(
+                                  (gradingStats.graded / gradingStats.total) *
+                                    100
+                                )
+                              : 0
+                          }%`,
+                        }}
+                      />
+                    </div>
+                    <span className="text-[11px] font-mono text-muted-foreground">
+                      {gradingStats.total > 0
+                        ? Math.round(
+                            (gradingStats.graded / gradingStats.total) * 100
+                          )
+                        : 0}
+                      % graded
+                    </span>
+                  </div>
+                </div>
               </div>
 
-              {/* Right Pane: Grading Form */}
-              <div className="lg:col-span-5">
-                {selectedSubmission && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const numericScore = Number(gradeScore);
-                      if (
-                        gradeScore === "" ||
-                        Number.isNaN(numericScore) ||
-                        numericScore < 0 ||
-                        (gradingAssignment &&
-                          numericScore > gradingAssignment.max_score)
-                      ) {
-                        toast.error(
-                          `Score must be between 0 and ${gradingAssignment?.max_score}.`
-                        );
-                        return;
-                      }
-                      gradeMutation.mutate();
-                    }}
-                    className="space-y-4 rounded-2xl border border-border bg-card p-4"
+              {filteredSubmissions.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border py-10 text-center">
+                  <p className="text-sm font-medium text-foreground">
+                    No submissions match this filter.
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Switch back to All to see every submitted student.
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="mt-3"
+                    onClick={() => setGradeFilter("all")}
                   >
-                    <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-                      Grade &amp; Feedback
-                    </p>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="g-score">
-                          Score (0–{gradingAssignment?.max_score})
-                        </Label>
-                        <Input
-                          id="g-score"
-                          type="number"
-                          min={0}
-                          max={gradingAssignment?.max_score}
-                          step="0.5"
-                          required
-                          value={gradeScore}
-                          onChange={(e) => setGradeScore(e.target.value)}
-                          className="font-mono"
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="g-letter">Letter (optional)</Label>
-                        <Input
-                          id="g-letter"
-                          placeholder="e.g. A1"
-                          maxLength={10}
-                          value={gradeLetter}
-                          onChange={(e) => setGradeLetter(e.target.value)}
-                          className="font-mono uppercase"
-                        />
+                    Show All ({gradingStats.total})
+                  </Button>
+                </div>
+              ) : gradeViewMode === "table" ? (
+                /* Grades Table View */
+                <div className="overflow-x-auto rounded-2xl border border-border bg-card">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-border bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">Student</th>
+                        <th className="px-3 py-3 font-semibold">Ver</th>
+                        <th className="px-3 py-3 font-semibold">Submitted</th>
+                        <th className="px-3 py-3 font-semibold">Score</th>
+                        <th className="px-3 py-3 font-semibold">%</th>
+                        <th className="px-3 py-3 font-semibold">Status</th>
+                        <th className="px-3 py-3 font-semibold">Feedback</th>
+                        <th className="px-4 py-3 text-right font-semibold">
+                          Action
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {filteredSubmissions.map((s) => {
+                        const g = gradeBySubmissionId.get(s.id);
+                        const pct =
+                          g && g.max_score > 0
+                            ? Math.round((g.score / g.max_score) * 1000) / 10
+                            : null;
+                        return (
+                          <tr
+                            key={s.id}
+                            onClick={() => {
+                              setSelectedSubmissionId(s.id);
+                              setGradeViewMode("speedgrader");
+                            }}
+                            className="cursor-pointer transition hover:bg-muted/35"
+                          >
+                            <td className="px-4 py-3">
+                              <p className="font-semibold text-foreground">
+                                {s.student_full_name || s.student_email}
+                              </p>
+                              {s.is_late && (
+                                <Badge variant="accent" className="mt-0.5 text-[10px]">
+                                  Late
+                                </Badge>
+                              )}
+                            </td>
+                            <td className="px-3 py-3 font-mono text-xs text-muted-foreground">
+                              v{s.version_number}
+                            </td>
+                            <td className="px-3 py-3 text-xs text-muted-foreground whitespace-nowrap">
+                              {new Date(s.submitted_at).toLocaleDateString()}
+                            </td>
+                            <td className="px-3 py-3 font-mono font-semibold text-foreground whitespace-nowrap">
+                              {g ? (
+                                <>
+                                  {g.score} / {g.max_score}
+                                  {g.letter_grade ? (
+                                    <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[11px] font-bold">
+                                      {g.letter_grade}
+                                    </span>
+                                  ) : null}
+                                </>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-3 font-mono text-xs text-muted-foreground">
+                              {pct !== null ? `${pct}%` : "—"}
+                            </td>
+                            <td className="px-3 py-3">
+                              {g ? (
+                                g.is_published ? (
+                                  <Badge variant="success">Published</Badge>
+                                ) : (
+                                  <Badge variant="accent">Draft</Badge>
+                                )
+                              ) : (
+                                <Badge variant="outline">Ungraded</Badge>
+                              )}
+                            </td>
+                            <td className="max-w-[200px] truncate px-3 py-3 text-xs text-muted-foreground">
+                              {g?.feedback || "—"}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <Button
+                                size="sm"
+                                variant={g ? "outline" : "default"}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedSubmissionId(s.id);
+                                  setGradeViewMode("speedgrader");
+                                }}
+                              >
+                                {g ? "View / Edit" : "Grade"}
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                /* SpeedGrader 3-Pane View */
+                <div className="grid gap-4 lg:grid-cols-12">
+                  {/* Left Queue: Filtered Student List */}
+                  <div className="flex flex-col rounded-2xl border border-border bg-muted/20 p-3 lg:col-span-3">
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        Queue ({currentSubmissionIdx + 1}/
+                        {filteredSubmissions.length})
+                      </p>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 w-7 p-0"
+                          disabled={!hasPrevSubmission}
+                          title="Previous student"
+                          onClick={() => {
+                            if (hasPrevSubmission) {
+                              setSelectedSubmissionId(
+                                filteredSubmissions[currentSubmissionIdx - 1].id
+                              );
+                            }
+                          }}
+                        >
+                          <ChevronLeft className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 w-7 p-0"
+                          disabled={!hasNextSubmission}
+                          title="Next student"
+                          onClick={() => {
+                            if (hasNextSubmission) {
+                              setSelectedSubmissionId(
+                                filteredSubmissions[currentSubmissionIdx + 1].id
+                              );
+                            }
+                          }}
+                        >
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </Button>
                       </div>
                     </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="g-feedback">Teacher feedback</Label>
-                      <textarea
-                        id="g-feedback"
-                        rows={5}
-                        placeholder="Constructive feedback visible to student and approved parents when published..."
-                        value={gradeFeedback}
-                        onChange={(e) => setGradeFeedback(e.target.value)}
-                        className="w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      />
+
+                    <div className="max-h-[54vh] space-y-1.5 overflow-y-auto pr-1">
+                      {filteredSubmissions.map((s) => {
+                        const g = gradeBySubmissionId.get(s.id);
+                        const isActive = selectedSubmission?.id === s.id;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => setSelectedSubmissionId(s.id)}
+                            className={cn(
+                              "w-full rounded-xl border p-2.5 text-left transition",
+                              isActive
+                                ? "border-primary bg-primary/10 shadow-sm"
+                                : "border-border/70 bg-card hover:bg-muted/40"
+                            )}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="truncate text-xs font-semibold text-foreground">
+                                {s.student_full_name || s.student_email}
+                              </p>
+                              <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                                v{s.version_number}
+                              </span>
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              {g ? (
+                                g.is_published ? (
+                                  <span className="inline-flex items-center rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                    {g.score}/{g.max_score}
+                                    {g.letter_grade ? ` · ${g.letter_grade}` : ""}
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                                    Draft · {g.score}/{g.max_score}
+                                  </span>
+                                )
+                              ) : (
+                                <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                  Ungraded
+                                </span>
+                              )}
+                              {s.is_late && (
+                                <span className="inline-flex items-center rounded-md bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                                  Late
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
-                    <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={gradePublished}
-                        onChange={(e) => setGradePublished(e.target.checked)}
-                        className="accent-primary"
-                      />
-                      Publish grade &amp; feedback immediately
-                    </label>
-                    <Button
-                      type="submit"
-                      className="w-full"
-                      disabled={gradeMutation.isPending}
-                    >
-                      {gradeMutation.isPending ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
+                  </div>
+
+                  {/* Center Pane: Student Submission Content */}
+                  <div className="lg:col-span-5">
+                    {selectedSubmission && (
+                      <div className="space-y-3 rounded-2xl border border-border bg-muted/25 p-4">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-foreground">
+                              {selectedSubmission.student_full_name ||
+                                selectedSubmission.student_email}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              Submitted{" "}
+                              {new Date(
+                                selectedSubmission.submitted_at
+                              ).toLocaleString()}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 gap-1.5">
+                            <Badge variant="outline" className="font-mono">
+                              v{selectedSubmission.version_number}
+                            </Badge>
+                            {selectedSubmission.is_late && (
+                              <Badge variant="accent">Late</Badge>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="max-h-[42vh] overflow-y-auto rounded-xl border border-border bg-card p-3.5 text-sm text-foreground">
+                          {selectedSubmission.text_content ? (
+                            <FormattedText
+                              text={selectedSubmission.text_content}
+                            />
+                          ) : (
+                            <span className="italic text-muted-foreground">
+                              No typed text content submitted.
+                            </span>
+                          )}
+                        </div>
+
+                        <FileAttachmentList
+                          files={selectedSubmission.attachments}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right Pane: Grade Summary Card OR Interactive Grading Form */}
+                  <div className="lg:col-span-4">
+                    {selectedSubmission &&
+                      (selectedGrade && !isEditingGrade ? (
+                        <div className="space-y-4 rounded-2xl border border-border bg-card p-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                              Saved Grade
+                            </p>
+                            {selectedGrade.is_published ? (
+                              <Badge variant="success">Published</Badge>
+                            ) : (
+                              <Badge variant="accent">Draft</Badge>
+                            )}
+                          </div>
+
+                          <div className="rounded-xl border border-border/70 bg-muted/30 p-3.5">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <div>
+                                <span className="font-mono text-2xl font-bold text-foreground">
+                                  {selectedGrade.score}
+                                </span>
+                                <span className="ml-1 font-mono text-sm text-muted-foreground">
+                                  / {selectedGrade.max_score}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                {selectedGrade.max_score > 0 && (
+                                  <Badge variant="outline" className="font-mono">
+                                    {Math.round(
+                                      (selectedGrade.score /
+                                        selectedGrade.max_score) *
+                                        1000
+                                    ) / 10}
+                                    %
+                                  </Badge>
+                                )}
+                                {selectedGrade.letter_grade && (
+                                  <Badge variant="secondary" className="font-mono font-bold">
+                                    {selectedGrade.letter_grade}
+                                  </Badge>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1">
+                            <p className="text-xs font-semibold text-muted-foreground">
+                              Teacher Feedback
+                            </p>
+                            <div className="rounded-xl border border-border/60 bg-background/60 p-3 text-sm text-foreground">
+                              {selectedGrade.feedback ? (
+                                <p className="whitespace-pre-wrap">
+                                  {selectedGrade.feedback}
+                                </p>
+                              ) : (
+                                <span className="italic text-muted-foreground">
+                                  No feedback provided.
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <p className="text-[11px] text-muted-foreground">
+                            Graded{" "}
+                            {new Date(selectedGrade.graded_at).toLocaleString()}
+                            {selectedGrade.updated_at !==
+                              selectedGrade.graded_at &&
+                              ` · Updated ${new Date(
+                                selectedGrade.updated_at
+                              ).toLocaleString()}`}
+                          </p>
+
+                          <div className="flex flex-col gap-2 pt-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="w-full"
+                              onClick={() => setIsEditingGrade(true)}
+                            >
+                              <Pencil className="h-4 w-4" />
+                              Edit Grade
+                            </Button>
+                            {hasNextSubmission && (
+                              <Button
+                                type="button"
+                                className="w-full"
+                                onClick={() =>
+                                  setSelectedSubmissionId(
+                                    filteredSubmissions[
+                                      currentSubmissionIdx + 1
+                                    ].id
+                                  )
+                                }
+                              >
+                                Next Student
+                                <ArrowRight className="h-4 w-4" />
+                              </Button>
+                            )}
+                          </div>
+
+                          <p className="text-[11px] leading-relaxed text-muted-foreground">
+                            Re-grading updates this submission&apos;s grade and
+                            records the change in the audit log.
+                          </p>
+                        </div>
                       ) : (
-                        <Save className="h-4 w-4" />
-                      )}
-                      {gradePublished ? "Save & Publish Grade" : "Save Draft Grade"}
-                    </Button>
-                  </form>
-                )}
-              </div>
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            handleSaveGrade(false);
+                          }}
+                          className="space-y-4 rounded-2xl border border-border bg-card p-4"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                              {selectedGrade
+                                ? "Edit Grade"
+                                : "Grade & Feedback"}
+                            </p>
+                            {selectedGrade && (
+                              <button
+                                type="button"
+                                onClick={() => populateGradeForm(selectedGrade)}
+                                className="text-xs font-medium text-muted-foreground hover:text-foreground"
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-1">
+                                <Label htmlFor="g-score">
+                                  Score (0–{gradingAssignment?.max_score})
+                                </Label>
+                                {gradeScore !== "" &&
+                                  !Number.isNaN(Number(gradeScore)) &&
+                                  gradingAssignment &&
+                                  gradingAssignment.max_score > 0 && (
+                                    <span className="font-mono text-[11px] font-semibold text-primary">
+                                      {Math.round(
+                                        (Number(gradeScore) /
+                                          gradingAssignment.max_score) *
+                                          1000
+                                      ) / 10}
+                                      %
+                                    </span>
+                                  )}
+                              </div>
+                              <Input
+                                id="g-score"
+                                type="number"
+                                min={0}
+                                max={gradingAssignment?.max_score}
+                                step="0.5"
+                                required
+                                value={gradeScore}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setGradeScore(val);
+                                  if (
+                                    !letterManuallyEdited &&
+                                    gradingAssignment
+                                  ) {
+                                    if (val === "") {
+                                      setGradeLetter("");
+                                    } else {
+                                      setGradeLetter(
+                                        suggestLetterGrade(
+                                          Number(val),
+                                          gradingAssignment.max_score
+                                        )
+                                      );
+                                    }
+                                  }
+                                }}
+                                className="font-mono"
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label htmlFor="g-letter">Letter (auto)</Label>
+                              <Input
+                                id="g-letter"
+                                placeholder="e.g. A+"
+                                maxLength={10}
+                                value={gradeLetter}
+                                onChange={(e) => {
+                                  setGradeLetter(e.target.value);
+                                  setLetterManuallyEdited(
+                                    e.target.value.trim().length > 0
+                                  );
+                                }}
+                                className="font-mono uppercase"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label htmlFor="g-feedback">Teacher feedback</Label>
+                            <textarea
+                              id="g-feedback"
+                              rows={4}
+                              placeholder="Constructive feedback visible to student and approved parents when published..."
+                              value={gradeFeedback}
+                              onChange={(e) => setGradeFeedback(e.target.value)}
+                              className="w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            />
+                          </div>
+
+                          <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={gradePublished}
+                              onChange={(e) =>
+                                setGradePublished(e.target.checked)
+                              }
+                              className="accent-primary"
+                            />
+                            Publish grade &amp; feedback immediately
+                          </label>
+
+                          <div className="flex flex-col gap-2">
+                            {hasNextSubmission && (
+                              <Button
+                                type="button"
+                                className="w-full"
+                                disabled={gradeMutation.isPending}
+                                onClick={() => handleSaveGrade(true)}
+                              >
+                                {gradeMutation.isPending ? (
+                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                ) : (
+                                  <ArrowRight className="h-4 w-4" />
+                                )}
+                                Save &amp; Next Student
+                              </Button>
+                            )}
+                            <Button
+                              type="submit"
+                              variant={hasNextSubmission ? "outline" : "default"}
+                              className="w-full"
+                              disabled={gradeMutation.isPending}
+                            >
+                              {gradeMutation.isPending ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <Save className="h-4 w-4" />
+                              )}
+                              {gradePublished
+                                ? "Save & Publish Grade"
+                                : "Save Draft Grade"}
+                            </Button>
+                          </div>
+                        </form>
+                      ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </DialogContent>
