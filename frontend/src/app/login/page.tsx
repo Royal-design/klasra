@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Loader2, LogIn } from "lucide-react";
 import { toast } from "sonner";
 import { AuthShell } from "@/components/auth/auth-shell";
@@ -15,7 +14,6 @@ import { useAuth } from "@/lib/auth-context";
 import { extractFieldErrors, loginSchema } from "@/lib/validation";
 
 export default function LoginPage() {
-  const router = useRouter();
   const { login, user, isLoading } = useAuth();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -27,9 +25,15 @@ export default function LoginPage() {
   React.useEffect(() => {
     if (!isLoading && user && !redirecting) {
       setRedirecting(true);
-      router.replace("/dashboard");
+      const params = new URLSearchParams(window.location.search);
+      const nextParam = params.get("next");
+      const safeTarget =
+        nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")
+          ? nextParam
+          : "/dashboard";
+      window.location.assign(safeTarget);
     }
-  }, [isLoading, user, redirecting, router]);
+  }, [isLoading, user, redirecting]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -52,8 +56,7 @@ export default function LoginPage() {
         nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")
           ? nextParam
           : "/dashboard";
-      router.replace(safeTarget);
-      router.refresh();
+      window.location.assign(safeTarget);
     } catch (err) {
       const msg =
         err instanceof ApiClientError
