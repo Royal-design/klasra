@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Label } from "@/components/ui/label";
+import { FormattedText, RichTextEditor } from "@/components/ui/rich-text-editor";
 import { GridCardsSkeleton } from "@/components/ui/skeleton";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -199,6 +200,11 @@ export default function StudentClassesPage() {
     },
     onSuccess: (created) => {
       toast.success(`Submitted version v${created.version_number} successfully.`);
+      if (submittingAssignment && typeof window !== "undefined") {
+        window.localStorage.removeItem(
+          `klasra-draft-assignment-${submittingAssignment.id}`
+        );
+      }
       setSubText("");
       setSubFile(null);
       queryClient.invalidateQueries({
@@ -638,7 +644,13 @@ export default function StudentClassesPage() {
                                 size="sm"
                                 onClick={() => {
                                   setSubmittingAssignment(a);
-                                  setSubText("");
+                                  const savedDraft =
+                                    typeof window !== "undefined"
+                                      ? window.localStorage.getItem(
+                                          `klasra-draft-assignment-${a.id}`
+                                        ) || ""
+                                      : "";
+                                  setSubText(savedDraft);
                                   setSubFile(null);
                                 }}
                               >
@@ -647,9 +659,7 @@ export default function StudentClassesPage() {
                               </Button>
                             </CardHeader>
                             <CardContent className="space-y-3">
-                              <p className="whitespace-pre-wrap text-sm text-foreground/90">
-                                {a.instructions}
-                              </p>
+                              <FormattedText text={a.instructions} />
                               <FileAttachmentList files={a.attachments} />
                             </CardContent>
                           </Card>
@@ -744,14 +754,15 @@ export default function StudentClassesPage() {
           }
         }}
       >
-        <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>
               Submit Work — {submittingAssignment?.title}
             </DialogTitle>
             <DialogDescription>
-              Type your answer and/or attach a file (PDF, DOCX, PPTX, image, TXT —
-              10 MB max). Every submission is versioned.
+              Type or paste your formatted answer below, and optionally attach a
+              supporting file (PDF, DOCX, PPTX, image, TXT — 10 MB max). Every
+              submission is versioned.
             </DialogDescription>
           </DialogHeader>
 
@@ -767,14 +778,20 @@ export default function StudentClassesPage() {
             className="mt-4 space-y-4"
           >
             <div className="space-y-1.5">
-              <Label htmlFor="stu-sub-text">Typed response</Label>
-              <textarea
+              <Label htmlFor="stu-sub-text">
+                Write or paste your answer (no file required)
+              </Label>
+              <RichTextEditor
                 id="stu-sub-text"
-                rows={5}
-                placeholder="Write your response or notes for your teacher..."
+                rows={10}
+                placeholder="Write or paste your full answer here... Use the toolbar for headings, bold, lists, or formulas."
                 value={subText}
-                onChange={(e) => setSubText(e.target.value)}
-                className="w-full rounded-xl border border-input bg-card px-3.5 py-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onChange={setSubText}
+                draftKey={
+                  submittingAssignment
+                    ? `klasra-draft-assignment-${submittingAssignment.id}`
+                    : undefined
+                }
               />
             </div>
             <div className="space-y-1.5">

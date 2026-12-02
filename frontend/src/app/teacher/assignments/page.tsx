@@ -33,6 +33,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PaginationBar } from "@/components/ui/pagination-bar";
+import { FormattedText, RichTextEditor } from "@/components/ui/rich-text-editor";
 import { SelectField } from "@/components/ui/select-field";
 import { ApiClientError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -357,14 +358,13 @@ export default function TeacherAssignmentsPage() {
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="a-instr">Instructions</Label>
-                      <textarea
+                      <RichTextEditor
                         id="a-instr"
                         required
-                        rows={5}
-                        placeholder="Explain deliverable format, rubric expectations..."
+                        rows={7}
+                        placeholder="Paste or type your assignment questions, rubric expectations, and instructions..."
                         value={instructions}
-                        onChange={(e) => setInstructions(e.target.value)}
-                        className="w-full rounded-xl border border-input bg-card px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onChange={setInstructions}
                       />
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2">
@@ -547,9 +547,7 @@ export default function TeacherAssignmentsPage() {
                           </div>
                         </div>
 
-                        <p className="whitespace-pre-wrap text-sm text-foreground/85">
-                          {a.instructions}
-                        </p>
+                        <FormattedText text={a.instructions} />
 
                         <FileAttachmentList files={a.attachments} />
 
@@ -653,8 +651,10 @@ export default function TeacherAssignmentsPage() {
                       </div>
                     </div>
 
-                    <div className="rounded-xl border border-border bg-card p-3.5 text-sm whitespace-pre-wrap text-foreground">
-                      {selectedSubmission.text_content || (
+                    <div className="rounded-xl border border-border bg-card p-3.5 text-sm text-foreground">
+                      {selectedSubmission.text_content ? (
+                        <FormattedText text={selectedSubmission.text_content} />
+                      ) : (
                         <span className="italic text-muted-foreground">
                           No typed text content submitted.
                         </span>
@@ -805,13 +805,12 @@ export default function TeacherAssignmentsPage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="ea-instr">Instructions</Label>
-                <textarea
+                <RichTextEditor
                   id="ea-instr"
                   required
-                  rows={5}
+                  rows={7}
                   value={editInstructions}
-                  onChange={(e) => setEditInstructions(e.target.value)}
-                  className="w-full rounded-xl border border-input bg-card px-3.5 py-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onChange={setEditInstructions}
                 />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
