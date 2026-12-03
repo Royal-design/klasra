@@ -5,6 +5,8 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Award,
+  BookMarked,
   BookOpen,
   Building2,
   Calendar,
@@ -23,8 +25,10 @@ import {
   Search,
   Settings,
   Shield,
+  ShieldCheck,
   SlidersHorizontal,
   Users,
+  Video,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -175,6 +179,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           icon: Calendar,
         },
         {
+          label: "Audit & Promotion",
+          href: "/school/audit-and-promotion",
+          icon: ShieldCheck,
+        },
+        {
           label: "School Profile",
           href: "/school/settings",
           icon: SlidersHorizontal,
@@ -281,6 +290,19 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
         label: "Announcements",
         href: "/announcements",
         icon: Megaphone,
+      });
+    }
+    if (activeMembership) {
+      items.push(
+        { label: "Live Classes", href: "/live-classes", icon: Video },
+        { label: "Digital Library", href: "/library", icon: BookMarked }
+      );
+    }
+    if (activeMembership || hasParentRole) {
+      items.push({
+        label: "Merits & Conduct",
+        href: "/behavior",
+        icon: Award,
       });
     }
     if (

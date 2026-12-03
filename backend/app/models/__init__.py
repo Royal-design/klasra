@@ -17,6 +17,12 @@ from app.models.assessment import (
 from app.models.assignment import Assignment, Submission
 from app.models.attendance import AttendanceRecord
 from app.models.audit import AuditEvent
+from app.models.campus_tools import (
+    BehaviorRecord,
+    LessonCompletion,
+    LibraryResource,
+    LiveClassSession,
+)
 from app.models.communication import DirectMessage, Notification, SchoolAnnouncement
 from app.models.grade import Grade
 from app.models.guardian import GuardianLink
