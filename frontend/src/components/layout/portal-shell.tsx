@@ -17,7 +17,9 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Megaphone,
   Menu,
+  MessageSquare,
   Search,
   Settings,
   Shield,
@@ -33,6 +35,7 @@ import { SelectField } from "@/components/ui/select-field";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ChangePasswordDialog } from "@/components/layout/change-password-dialog";
 import { CommandPalette } from "@/components/layout/command-palette";
+import { NotificationBell } from "@/components/layout/notification-bell";
 import { useAuth } from "@/lib/auth-context";
 import { cn } from "@/lib/utils";
 
@@ -273,6 +276,25 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       );
     }
 
+    if (activeMembership || hasParentRole) {
+      items.push({
+        label: "Announcements",
+        href: "/announcements",
+        icon: Megaphone,
+      });
+    }
+    if (
+      role === "school_admin" ||
+      role === "teacher" ||
+      hasParentRole
+    ) {
+      items.push({
+        label: "Messages",
+        href: "/messages",
+        icon: MessageSquare,
+      });
+    }
+
     return items;
   }, [user, activeMembership]);
 
@@ -474,6 +496,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
               <p className="text-xs font-bold text-foreground">{user.full_name}</p>
               <p className="text-[11px] text-muted-foreground">{user.email}</p>
             </div>
+            <NotificationBell />
             <ThemeToggle />
           </div>
         </header>

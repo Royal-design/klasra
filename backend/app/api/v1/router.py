@@ -8,6 +8,7 @@ from app.api.v1.assessments import router as assessments_router
 from app.api.v1.assignments import router as assignments_router
 from app.api.v1.attendance import router as attendance_router
 from app.api.v1.auth import router as auth_router
+from app.api.v1.communications import router as communications_router
 from app.api.v1.grades import router as grades_router
 from app.api.v1.guardians import router as guardians_router
 from app.api.v1.health import router as health_router
@@ -44,3 +45,4 @@ api_router.include_router(attendance_router)
 api_router.include_router(id_cards_router)
 api_router.include_router(report_cards_router)
 api_router.include_router(timetable_router)
+api_router.include_router(communications_router)
