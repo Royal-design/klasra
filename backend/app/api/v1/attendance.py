@@ -4,8 +4,9 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from app.api.deps import AuthContext, get_current_auth, verify_csrf
+from app.api.deps import AuthContext, get_current_auth, get_email_provider, verify_csrf
 from app.db.session import get_db
+from app.services.email import EmailProvider
 from app.repositories import attendance_repo
 from app.schemas.attendance import (
     AttendanceBatchUpsertRequest,
@@ -64,6 +65,7 @@ def record_attendance_endpoint(
     offering_id: uuid.UUID,
     payload: AttendanceBatchUpsertRequest,
     auth: AuthContext = Depends(verify_csrf),
+    email_provider: EmailProvider = Depends(get_email_provider),
     db: Session = Depends(get_db),
 ) -> list[AttendanceRecordResponse]:
     records = attendance_service.record_offering_attendance(
@@ -71,6 +73,7 @@ def record_attendance_endpoint(
         offering_id=offering_id,
         payload=payload,
         actor_user_id=auth.user.id,
+        email_provider=email_provider,
     )
     return [_to_response(r) for r in records]
 

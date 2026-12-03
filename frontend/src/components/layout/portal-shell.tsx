@@ -9,6 +9,7 @@ import {
   Building2,
   CalendarCheck2,
   ClipboardList,
+  CreditCard,
   FileCheck2,
   HeartHandshake,
   KeyRound,
@@ -154,6 +155,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           icon: HeartHandshake,
         },
         {
+          label: "ID Cards",
+          href: "/school/id-cards",
+          icon: CreditCard,
+        },
+        {
           label: "School Profile",
           href: "/school/settings",
           icon: SlidersHorizontal,
@@ -176,6 +182,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           label: "Attendance",
           href: "/teacher/attendance",
           icon: CalendarCheck2,
+        },
+        {
+          label: "My ID Card",
+          href: "/id-card",
+          icon: CreditCard,
         }
       );
     } else if (role === "student") {
@@ -195,6 +206,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           label: "My Attendance",
           href: "/student/attendance",
           icon: CalendarCheck2,
+        },
+        {
+          label: "My ID Card",
+          href: "/id-card",
+          icon: CreditCard,
         }
       );
     }

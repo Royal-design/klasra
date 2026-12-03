@@ -6,6 +6,7 @@ import {
   CalendarCheck2,
   CheckCheck,
   Loader2,
+  QrCode,
   Save,
   Users,
 } from "lucide-react";
@@ -75,6 +76,7 @@ export default function TeacherAttendancePage() {
   const [entries, setEntries] = React.useState<
     Record<string, { status: AttendanceStatus; notes: string }>
   >({});
+  const [qrScanInput, setQrScanInput] = React.useState("");
 
   const offeringsQuery = useQuery<PaginatedResponse<SubjectOffering>>({
     queryKey: ["teacher", "offerings"],
@@ -267,6 +269,9 @@ export default function TeacherAttendancePage() {
                     <CardTitle className="text-base">
                       Roll Call — {attendanceDate}
                     </CardTitle>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      Marking a student Absent automatically notifies approved parents by email.
+                    </p>
                     <div className="mt-1.5 flex flex-wrap gap-1.5 text-xs">
                       <Badge variant="success" className="font-mono">
                         P: {counts.present}
@@ -312,6 +317,72 @@ export default function TeacherAttendancePage() {
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-2.5">
+                  {students.length > 0 && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const raw = qrScanInput.trim();
+                        if (!raw) return;
+                        const matchUrl = raw.match(
+                          /verify-id\/([0-9a-f-]{36})/i
+                        );
+                        let matchedStudent = students.find(
+                          (s) =>
+                            s.full_name.toLowerCase() === raw.toLowerCase() ||
+                            s.email.toLowerCase() === raw.toLowerCase() ||
+                            s.user_id.toLowerCase() === raw.toLowerCase()
+                        );
+                        if (!matchedStudent && matchUrl) {
+                          try {
+                            const verified = await apiRequest<{
+                              valid: boolean;
+                              full_name: string;
+                            }>(`/public/verify-id/${matchUrl[1]}`);
+                            if (verified.valid) {
+                              matchedStudent = students.find(
+                                (s) =>
+                                  s.full_name.toLowerCase() ===
+                                  verified.full_name.toLowerCase()
+                              );
+                            }
+                          } catch {
+                            // Ignore lookup error
+                          }
+                        }
+                        if (!matchedStudent) {
+                          toast.error(
+                            "Scanned ID does not match an enrolled student in this class."
+                          );
+                          return;
+                        }
+                        setEntries((prev) => ({
+                          ...prev,
+                          [matchedStudent!.user_id]: {
+                            status: "present",
+                            notes:
+                              prev[matchedStudent!.user_id]?.notes ||
+                              "QR Check-In",
+                          },
+                        }));
+                        toast.success(
+                          `Checked in ${matchedStudent.full_name} as Present.`
+                        );
+                        setQrScanInput("");
+                      }}
+                      className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/30 p-2.5"
+                    >
+                      <QrCode className="h-4 w-4 shrink-0 text-primary" />
+                      <Input
+                        value={qrScanInput}
+                        onChange={(e) => setQrScanInput(e.target.value)}
+                        placeholder="Scan student ID QR code or type name/email & press Enter to check in..."
+                        className="h-8 flex-1 min-w-[200px] text-xs"
+                      />
+                      <Button type="submit" size="sm" variant="outline" className="h-8">
+                        Check In
+                      </Button>
+                    </form>
+                  )}
                   {rosterQuery.isLoading ? (
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       <Loader2 className="h-4 w-4 animate-spin" />

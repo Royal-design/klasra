@@ -1,14 +1,21 @@
+import html
+import logging
 import uuid
 from datetime import date, datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.models.attendance import AttendanceRecord
+from app.models.guardian import GuardianLink
 from app.repositories import attendance_repo, grade_repo, lesson_repo, membership_repo
 from app.schemas.attendance import AttendanceBatchUpsertRequest
 from app.services.audit import record_audit_event
+from app.services.email import EmailMessage, EmailProvider
 from app.services.lesson import _get_offering_and_check_teacher
+
+logger = logging.getLogger(__name__)
 
 
 def _utcnow() -> datetime:
@@ -21,6 +28,7 @@ def record_offering_attendance(
     offering_id: uuid.UUID,
     payload: AttendanceBatchUpsertRequest,
     actor_user_id: uuid.UUID,
+    email_provider: EmailProvider | None = None,
 ) -> list[AttendanceRecord]:
     """ATT-01 & ATT-02: Assigned Teacher records/updates attendance with attribution & audit."""
     offering = _get_offering_and_check_teacher(
@@ -52,6 +60,7 @@ def record_offering_attendance(
 
     now = _utcnow()
     saved_records: list[AttendanceRecord] = []
+    newly_absent_student_ids: list[uuid.UUID] = []
 
     for entry in payload.entries:
         existing = attendance_repo.get_record(
@@ -92,6 +101,8 @@ def record_offering_attendance(
                 },
             )
             saved_records.append(record)
+            if record.status == "absent":
+                newly_absent_student_ids.append(entry.student_user_id)
         else:
             previous_status = existing.status
             existing.status = entry.status
@@ -114,10 +125,56 @@ def record_offering_attendance(
                 },
             )
             saved_records.append(existing)
+            if previous_status != "absent" and existing.status == "absent":
+                newly_absent_student_ids.append(entry.student_user_id)
 
     db.commit()
     for rec in saved_records:
         db.refresh(rec)
+
+    # Instant Parent Absence Alert Emails (Slice C)
+    if email_provider is not None and newly_absent_student_ids:
+        school_name = offering.school.name if offering.school else "Your child's school"
+        subject_name = offering.subject.name if offering.subject else "Class"
+        class_name = offering.class_group.name if offering.class_group else ""
+        date_str = payload.attendance_date.isoformat()
+        approved_links = list(
+            db.scalars(
+                select(GuardianLink).where(
+                    GuardianLink.school_id == offering.school_id,
+                    GuardianLink.student_user_id.in_(newly_absent_student_ids),
+                    GuardianLink.status == "approved",
+                )
+            ).all()
+        )
+        for link in approved_links:
+            student_name = link.student.full_name if link.student else "Your child"
+            try:
+                email_provider.send_email(
+                    EmailMessage(
+                        to=link.guardian_email,
+                        subject=f"Attendance Alert: {student_name} marked Absent ({date_str})",
+                        text=(
+                            f"Hello {link.guardian_full_name},\n\n"
+                            f"This is an automated attendance notice from {school_name}. "
+                            f"{student_name} was marked Absent in {subject_name}"
+                            f"{f' ({class_name})' if class_name else ''} on {date_str}.\n\n"
+                            "Please contact the school office if this absence was unexpected."
+                        ),
+                        html=(
+                            f"<p>Hello {html.escape(link.guardian_full_name)},</p>"
+                            f"<p>This is an automated attendance notice from "
+                            f"<strong>{html.escape(school_name)}</strong>.</p>"
+                            f"<p><strong>{html.escape(student_name)}</strong> was marked "
+                            f"<strong>Absent</strong> in <strong>{html.escape(subject_name)}</strong>"
+                            f"{f' ({html.escape(class_name)})' if class_name else ''} on "
+                            f"<strong>{html.escape(date_str)}</strong>.</p>"
+                            "<p>Please contact the school office if this absence was unexpected.</p>"
+                        ),
+                    )
+                )
+            except Exception:
+                logger.exception("Failed to send parent absence alert email")
     return saved_records
 
 
