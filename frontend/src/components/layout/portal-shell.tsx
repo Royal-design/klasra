@@ -11,6 +11,7 @@ import {
   ClipboardList,
   CreditCard,
   FileCheck2,
+  FileSpreadsheet,
   HeartHandshake,
   KeyRound,
   LayoutDashboard,
@@ -160,6 +161,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           icon: CreditCard,
         },
         {
+          label: "Report Cards",
+          href: "/school/report-cards",
+          icon: FileSpreadsheet,
+        },
+        {
           label: "School Profile",
           href: "/school/settings",
           icon: SlidersHorizontal,
@@ -201,6 +207,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           label: "My Grades",
           href: "/student/grades",
           icon: ClipboardList,
+        },
+        {
+          label: "Report Card",
+          href: "/student/report-card",
+          icon: FileSpreadsheet,
         },
         {
           label: "My Attendance",

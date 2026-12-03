@@ -25,6 +25,7 @@ from app.models.module import CourseModule
 from app.models.password_reset import PasswordResetToken
 from app.models.platform_admin_invite import PlatformAdminInvitation
 from app.models.registration import StudentInvite, StudentRegistrationRequest
+from app.models.report_card import ReportCardRemark
 from app.models.school import School
 from app.models.session import UserSession
 from app.models.staff_invite import StaffInvitation
