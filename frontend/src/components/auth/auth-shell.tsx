@@ -31,7 +31,7 @@ export function AuthShell({
   footer,
 }: AuthShellProps) {
   return (
-    <div className="grid min-h-screen bg-background lg:grid-cols-12">
+    <div className="grid min-h-dvh bg-background lg:grid-cols-12">
       {/* Left Editorial Visual Column (Desktop lg+) */}
       <aside className="relative hidden overflow-hidden border-r border-border bg-[#0C0C0E] lg:col-span-6 lg:flex lg:flex-col lg:justify-between xl:col-span-7">
         <Image
@@ -68,7 +68,7 @@ export function AuthShell({
 
       {/* Right Form Column */}
       <div className="flex flex-col lg:col-span-6 xl:col-span-5">
-        <header className="flex items-center justify-between px-4 py-5 sm:px-8">
+        <header className="flex items-center justify-between px-5 py-4 sm:px-8 sm:py-5">
           <Link href="/" className="lg:invisible" aria-label="Klasra Home">
             <KlasraLogo />
           </Link>
@@ -85,15 +85,15 @@ export function AuthShell({
           </div>
         </header>
 
-        <main className="flex flex-1 items-center justify-center px-4 py-6 sm:px-8 lg:px-8 xl:px-10">
-          <div className="w-full max-w-[500px]">
-            <div className="rounded-2xl border border-border bg-card p-6 shadow-sm dark:border-white/[0.08] dark:bg-[#141416] sm:p-7">
+        <main className="flex flex-1 items-start justify-center px-5 pt-4 pb-10 sm:items-center sm:px-8 sm:py-8 lg:px-8 xl:px-10">
+          <div className="w-full max-w-[460px] sm:max-w-[500px]">
+            <div className="bg-transparent p-0 sm:rounded-2xl sm:border sm:border-border sm:bg-card sm:p-7 sm:shadow-sm sm:dark:border-white/[0.08] sm:dark:bg-[#141416]">
               {badge && (
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-primary">
                   {badge}
                 </p>
               )}
-              <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="font-display text-[26px] font-bold leading-tight tracking-tight text-foreground sm:text-2xl">
                 {title}
               </h1>
               <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
@@ -104,7 +104,7 @@ export function AuthShell({
             </div>
 
             {footer && (
-              <div className="mt-5 text-center text-sm text-muted-foreground">
+              <div className="mt-7 border-t border-border/60 pt-5 text-center text-sm text-muted-foreground sm:mt-5 sm:border-t-0 sm:pt-0">
                 {footer}
               </div>
             )}
