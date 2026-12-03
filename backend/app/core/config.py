@@ -37,9 +37,10 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 120
     login_rate_limit_per_minute: int = 15
 
-    # Transactional email provider (Resend in staging/production; smtp/Mailpit or console in dev/test)
-    email_provider: Literal["console", "smtp", "resend"] = "console"
+    # Transactional email provider (brevo or resend over HTTPS in production; smtp/Mailpit or console in dev/test)
+    email_provider: Literal["console", "smtp", "resend", "brevo"] = "console"
     resend_api_key: str | None = None
+    brevo_api_key: str | None = None
     email_from: str | None = None
     smtp_host: str = "127.0.0.1"
     smtp_port: int = 1025
@@ -72,6 +73,15 @@ class Settings(BaseSettings):
             if not self.email_from or not self.email_from.strip():
                 raise ValueError(
                     "EMAIL_FROM is required when EMAIL_PROVIDER is set to 'resend'."
+                )
+        if self.email_provider == "brevo":
+            if not self.brevo_api_key or not self.brevo_api_key.strip():
+                raise ValueError(
+                    "BREVO_API_KEY is required when EMAIL_PROVIDER is set to 'brevo'."
+                )
+            if not self.email_from or not self.email_from.strip():
+                raise ValueError(
+                    "EMAIL_FROM is required when EMAIL_PROVIDER is set to 'brevo'."
                 )
         if self.email_provider == "smtp":
             if not self.smtp_host or not self.smtp_host.strip():

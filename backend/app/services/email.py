@@ -4,6 +4,7 @@ import re
 import smtplib
 from dataclasses import dataclass
 from email.message import EmailMessage as MimeEmailMessage
+from email.utils import parseaddr
 from typing import Protocol
 
 import httpx
@@ -215,7 +216,57 @@ class SmtpEmailProvider:
             client.send_message(mime)
 
 
+class BrevoEmailProvider:
+    """Transactional email delivery via Brevo HTTPS API (works on Render Free tier)."""
+
+    BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
+
+    def __init__(
+        self, *, api_key: str, email_from: str, timeout_seconds: float = 10.0
+    ) -> None:
+        self._api_key = api_key
+        sender_name, sender_email = parseaddr(email_from.strip())
+        self._sender_email = sender_email or email_from.strip()
+        self._sender_name = sender_name or "Klasra"
+        self._timeout = timeout_seconds
+
+    def send_email(self, message: EmailMessage) -> None:
+        branded_html = render_branded_email_html(message.subject, message.html)
+        response = httpx.post(
+            self.BREVO_API_URL,
+            headers={
+                "api-key": self._api_key,
+                "accept": "application/json",
+                "content-type": "application/json",
+            },
+            json={
+                "sender": {
+                    "name": self._sender_name,
+                    "email": self._sender_email,
+                },
+                "to": [{"email": message.to}],
+                "subject": message.subject,
+                "htmlContent": branded_html,
+                "textContent": message.text,
+            },
+            timeout=self._timeout,
+        )
+        if response.status_code >= 400:
+            logger.error(
+                "Brevo delivery failed with status=%s body=%s",
+                response.status_code,
+                response.text[:300],
+            )
+            raise RuntimeError(f"Brevo API error (status={response.status_code})")
+
+
 def build_email_provider(settings: Settings) -> EmailProvider:
+    if settings.email_provider == "brevo":
+        assert settings.brevo_api_key and settings.email_from
+        return BrevoEmailProvider(
+            api_key=settings.brevo_api_key,
+            email_from=settings.email_from,
+        )
     if settings.email_provider == "resend":
         assert settings.resend_api_key and settings.email_from
         return ResendEmailProvider(
