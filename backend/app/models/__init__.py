@@ -29,6 +29,7 @@ from app.models.report_card import ReportCardRemark
 from app.models.school import School
 from app.models.session import UserSession
 from app.models.staff_invite import StaffInvitation
+from app.models.timetable import ExamTimetableEntry, TimetableEntry, TimetablePeriod
 from app.models.user import User
 
 __all__ = [

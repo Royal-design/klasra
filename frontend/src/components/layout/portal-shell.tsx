@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   BookOpen,
   Building2,
+  Calendar,
   CalendarCheck2,
   ClipboardList,
   CreditCard,
@@ -166,6 +167,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           icon: FileSpreadsheet,
         },
         {
+          label: "Timetable",
+          href: "/school/timetable",
+          icon: Calendar,
+        },
+        {
           label: "School Profile",
           href: "/school/settings",
           icon: SlidersHorizontal,
@@ -188,6 +194,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           label: "Attendance",
           href: "/teacher/attendance",
           icon: CalendarCheck2,
+        },
+        {
+          label: "Timetable",
+          href: "/timetable",
+          icon: Calendar,
         },
         {
           label: "My ID Card",
@@ -217,6 +228,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           label: "My Attendance",
           href: "/student/attendance",
           icon: CalendarCheck2,
+        },
+        {
+          label: "Timetable",
+          href: "/timetable",
+          icon: Calendar,
         },
         {
           label: "My ID Card",

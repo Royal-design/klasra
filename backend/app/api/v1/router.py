@@ -21,6 +21,7 @@ from app.api.v1.registrations import router as registrations_router
 from app.api.v1.report_cards import router as report_cards_router
 from app.api.v1.schools import router as schools_router
 from app.api.v1.staff_invites import router as staff_invites_router
+from app.api.v1.timetable import router as timetable_router
 
 api_router = APIRouter()
 api_router.include_router(health_router)
@@ -42,3 +43,4 @@ api_router.include_router(grades_router)
 api_router.include_router(attendance_router)
 api_router.include_router(id_cards_router)
 api_router.include_router(report_cards_router)
+api_router.include_router(timetable_router)
