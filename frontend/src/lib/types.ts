@@ -449,6 +449,9 @@ export interface Assessment {
   shuffle_questions: boolean;
   shuffle_options: boolean;
   show_results_immediately: boolean;
+  enable_proctoring?: boolean;
+  max_tab_switches?: number | null;
+  allow_calculator?: boolean;
   total_points: number;
   question_count: number;
   questions: AssessmentQuestion[];
@@ -514,9 +517,33 @@ export interface AssessmentAttempt {
   teacher_feedback: string | null;
   is_published: boolean;
   published_at: string | null;
+  tab_switch_count?: number;
   answers: AssessmentAnswer[];
   created_at: string;
   updated_at: string;
+}
+
+export interface QuestionItemStat {
+  question_id: string;
+  display_order: number;
+  prompt: string;
+  question_type: string;
+  points: number;
+  attempted_count: number;
+  correct_count: number;
+  accuracy_pct: number | null;
+}
+
+export interface AssessmentAnalytics {
+  assessment_id: string;
+  submitted_attempts: number;
+  average_score: number | null;
+  average_pct: number | null;
+  highest_score: number | null;
+  lowest_score: number | null;
+  total_tab_switches: number;
+  flagged_attempts: number;
+  items: QuestionItemStat[];
 }
 
 type NoneToNull = null;

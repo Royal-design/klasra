@@ -6,6 +6,7 @@ import {
   AlertCircle,
   ArrowRight,
   Award,
+  BarChart3,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -19,6 +20,7 @@ import {
   Paperclip,
   Plus,
   Save,
+  ShieldAlert,
   Table2,
   Trash2,
   Upload,
@@ -49,6 +51,7 @@ import { ApiClientError, apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import type {
   Assessment,
+  AssessmentAnalytics,
   AssessmentAttempt,
   AssessmentStatus,
   AssessmentType,
@@ -78,6 +81,9 @@ export default function TeacherAssessmentsPage() {
   const [shuffleQ, setShuffleQ] = React.useState(false);
   const [shuffleOpt, setShuffleOpt] = React.useState(false);
   const [showImmediate, setShowImmediate] = React.useState(true);
+  const [enableProctoring, setEnableProctoring] = React.useState(false);
+  const [maxTabSwitches, setMaxTabSwitches] = React.useState("3");
+  const [allowCalculator, setAllowCalculator] = React.useState(false);
 
   // Question builder dialog
   const [builderAssessmentId, setBuilderAssessmentId] = React.useState<
@@ -105,7 +111,7 @@ export default function TeacherAssessmentsPage() {
   const [attemptsAssessment, setAttemptsAssessment] =
     React.useState<Assessment | null>(null);
   const [attemptViewMode, setAttemptViewMode] = React.useState<
-    "speedgrader" | "table"
+    "speedgrader" | "table" | "analytics"
   >("speedgrader");
   const [attemptFilter, setAttemptFilter] = React.useState<
     "all" | "needs_grading" | "published" | "in_progress"
@@ -157,6 +163,13 @@ export default function TeacherAssessmentsPage() {
     queryFn: () =>
       apiRequest(`/assessments/${attemptsAssessment!.id}/attempts?page_size=100`),
     enabled: Boolean(attemptsAssessment),
+  });
+
+  const analyticsQuery = useQuery<AssessmentAnalytics>({
+    queryKey: ["assessment", attemptsAssessment?.id, "analytics"],
+    queryFn: () =>
+      apiRequest(`/assessments/${attemptsAssessment!.id}/analytics`),
+    enabled: Boolean(attemptsAssessment && attemptViewMode === "analytics"),
   });
   const attempts = attemptsQuery.data?.items || [];
 
@@ -336,6 +349,10 @@ export default function TeacherAssessmentsPage() {
           shuffle_questions: shuffleQ,
           shuffle_options: shuffleOpt,
           show_results_immediately: showImmediate,
+          enable_proctoring: enableProctoring,
+          max_tab_switches:
+            enableProctoring && maxTabSwitches ? Number(maxTabSwitches) : null,
+          allow_calculator: allowCalculator,
         }),
       }),
     onSuccess: (created) => {
@@ -827,6 +844,40 @@ export default function TeacherAssessmentsPage() {
                         />
                         Shuffle answer options
                       </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={allowCalculator}
+                          onChange={(e) => setAllowCalculator(e.target.checked)}
+                          className="accent-primary"
+                        />
+                        Enable built-in scientific CBT calculator
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={enableProctoring}
+                          onChange={(e) => setEnableProctoring(e.target.checked)}
+                          className="accent-primary"
+                        />
+                        CBT Integrity Mode (fullscreen, anti-copy &amp; tab-switch monitor)
+                      </label>
+                      {enableProctoring && (
+                        <div className="ml-5 flex items-center gap-2">
+                          <Label htmlFor="as-tabs" className="text-[11px] text-muted-foreground">
+                            Auto-submit after tab switches (optional):
+                          </Label>
+                          <Input
+                            id="as-tabs"
+                            type="number"
+                            min={1}
+                            max={50}
+                            value={maxTabSwitches}
+                            onChange={(e) => setMaxTabSwitches(e.target.value)}
+                            className="h-7 w-16 font-mono text-xs"
+                          />
+                        </div>
+                      )}
                     </div>
                     <Button
                       type="submit"
@@ -1574,6 +1625,19 @@ export default function TeacherAssessmentsPage() {
                       <Table2 className="h-3.5 w-3.5" />
                       Results Table
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setAttemptViewMode("analytics")}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition",
+                        attemptViewMode === "analytics"
+                          ? "bg-card text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <BarChart3 className="h-3.5 w-3.5" />
+                      Item Analysis
+                    </button>
                   </div>
                   <Button
                     type="button"
@@ -1743,6 +1807,108 @@ export default function TeacherAssessmentsPage() {
                   >
                     Show All ({attemptStats.total})
                   </Button>
+                </div>
+              ) : attemptViewMode === "analytics" ? (
+                /* CBT Question Item Analysis View */
+                <div className="space-y-4">
+                  {analyticsQuery.isLoading ? (
+                    <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Computing item analysis...
+                    </div>
+                  ) : !analyticsQuery.data ||
+                    analyticsQuery.data.submitted_attempts === 0 ? (
+                    <EmptyState
+                      icon={BarChart3}
+                      title="No submitted attempts yet"
+                      description="Question accuracy analytics will appear once students submit their attempts."
+                    />
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        <div className="rounded-xl border border-border bg-card p-3">
+                          <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                            Highest Score
+                          </p>
+                          <p className="mt-0.5 font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                            {analyticsQuery.data.highest_score ?? "—"}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-border bg-card p-3">
+                          <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                            Lowest Score
+                          </p>
+                          <p className="mt-0.5 font-mono text-lg font-bold text-foreground">
+                            {analyticsQuery.data.lowest_score ?? "—"}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-border bg-card p-3">
+                          <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                            Flagged Attempts
+                          </p>
+                          <p className="mt-0.5 font-mono text-lg font-bold text-rose-600 dark:text-rose-400">
+                            {analyticsQuery.data.flagged_attempts}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-border bg-card p-3">
+                          <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                            Total Tab Switches
+                          </p>
+                          <p className="mt-0.5 font-mono text-lg font-bold text-amber-600 dark:text-amber-400">
+                            {analyticsQuery.data.total_tab_switches}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {analyticsQuery.data.items.map((item, idx) => {
+                          const acc = item.accuracy_pct ?? 0;
+                          return (
+                            <div
+                              key={item.question_id}
+                              className="rounded-xl border border-border bg-card p-3.5 space-y-2"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <p className="text-xs font-bold text-foreground">
+                                  <span className="mr-1.5 font-mono text-primary">
+                                    Q{idx + 1}.
+                                  </span>
+                                  {item.prompt}
+                                </p>
+                                <Badge
+                                  variant={
+                                    acc >= 70
+                                      ? "success"
+                                      : acc >= 40
+                                        ? "accent"
+                                        : "outline"
+                                  }
+                                  className="font-mono text-xs"
+                                >
+                                  {item.accuracy_pct !== null
+                                    ? `${item.accuracy_pct}% correct (${item.correct_count}/${item.attempted_count})`
+                                    : "No responses"}
+                                </Badge>
+                              </div>
+                              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                                <div
+                                  className={cn(
+                                    "h-full rounded-full transition-all",
+                                    acc >= 70
+                                      ? "bg-emerald-500"
+                                      : acc >= 40
+                                        ? "bg-amber-500"
+                                        : "bg-rose-500"
+                                  )}
+                                  style={{ width: `${acc}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : attemptViewMode === "table" ? (
                 /* Results Table View */
@@ -1930,6 +2096,12 @@ export default function TeacherAssessmentsPage() {
                               ) : (
                                 <span className="inline-flex items-center rounded-md bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-700 dark:text-amber-300">
                                   Draft · {att.total_score ?? 0}/{att.max_score}
+                                </span>
+                              )}
+                              {(att.tab_switch_count ?? 0) > 0 && (
+                                <span className="inline-flex items-center gap-0.5 rounded-md bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                                  <ShieldAlert className="h-2.5 w-2.5" />
+                                  {att.tab_switch_count}
                                 </span>
                               )}
                             </div>

@@ -15,10 +15,13 @@ from app.models.lesson import StoredFile
 from app.repositories import academic_repo, assessment_repo, grade_repo, lesson_repo, membership_repo
 from app.repositories.pagination import count_and_paginate_scalars
 from app.schemas.assessment import (
+    AssessmentAnalyticsResponse,
     AssessmentCreateRequest,
     AssessmentQuestionCreateRequest,
     AssessmentUpdateRequest,
+    AutosaveAttemptRequest,
     GradeAttemptRequest,
+    QuestionItemStat,
     SubmitAttemptRequest,
 )
 from app.services.audit import record_audit_event
@@ -65,6 +68,9 @@ def create_assessment(
         shuffle_questions=payload.shuffle_questions,
         shuffle_options=payload.shuffle_options,
         show_results_immediately=payload.show_results_immediately,
+        enable_proctoring=payload.enable_proctoring,
+        max_tab_switches=payload.max_tab_switches,
+        allow_calculator=payload.allow_calculator,
         total_points=0.0,
         published_at=now if payload.status == "published" else None,
     )
@@ -157,6 +163,12 @@ def update_assessment(
         assessment.shuffle_options = payload.shuffle_options
     if payload.show_results_immediately is not None:
         assessment.show_results_immediately = payload.show_results_immediately
+    if payload.enable_proctoring is not None:
+        assessment.enable_proctoring = payload.enable_proctoring
+    if "max_tab_switches" in payload.model_fields_set:
+        assessment.max_tab_switches = payload.max_tab_switches
+    if payload.allow_calculator is not None:
+        assessment.allow_calculator = payload.allow_calculator
     if payload.status is not None:
         assessment.status = payload.status
         if payload.status == "published" and assessment.published_at is None:
@@ -506,6 +518,8 @@ def submit_attempt(
     attempt = assessment_repo.get_attempt_by_id(db, attempt_id=attempt_id)
     if attempt is None:
         raise AppError(404, "ATTEMPT_NOT_FOUND", "Assessment attempt not found.")
+    if payload.tab_switch_count is not None:
+        attempt.tab_switch_count = max(attempt.tab_switch_count, payload.tab_switch_count)
     if attempt.student_user_id != actor_user_id:
         raise AppError(403, "FORBIDDEN", "You can only submit your own assessment attempt.")
     if attempt.status != "in_progress":
@@ -847,3 +861,127 @@ def list_available_assessments_for_student(
         stmt = stmt.where(Assessment.title.ilike(f"%{q.strip()}%"))
     stmt = stmt.order_by(Assessment.published_at.desc().nullslast(), Assessment.created_at.desc())
     return count_and_paginate_scalars(db, stmt, offset=offset, limit=limit)
+
+
+def autosave_attempt(
+    db: Session,
+    *,
+    attempt_id: uuid.UUID,
+    payload: AutosaveAttemptRequest,
+    actor_user_id: uuid.UUID,
+) -> AssessmentAttempt:
+    attempt = assessment_repo.get_attempt_by_id(db, attempt_id=attempt_id)
+    if attempt is None:
+        raise AppError(404, "ATTEMPT_NOT_FOUND", "Assessment attempt not found.")
+    if attempt.student_user_id != actor_user_id:
+        raise AppError(403, "FORBIDDEN", "You can only autosave your own attempt.")
+    if attempt.status != "in_progress":
+        raise AppError(409, "ATTEMPT_ALREADY_SUBMITTED", "This attempt has already been submitted.")
+
+    if payload.tab_switch_count is not None:
+        attempt.tab_switch_count = max(attempt.tab_switch_count, payload.tab_switch_count)
+
+    valid_q_ids = {q.id for q in (attempt.assessment.questions or [])} if attempt.assessment else set()
+    existing_by_q = {ans.question_id: ans for ans in (attempt.answers or [])}
+
+    for item in payload.answers:
+        if item.question_id not in valid_q_ids:
+            continue
+        norm_opts = (
+            sorted({c.strip().upper() for c in item.selected_options if c.strip()})
+            if item.selected_options
+            else None
+        )
+        ans = existing_by_q.get(item.question_id)
+        if ans is None:
+            ans = AssessmentAnswer(
+                school_id=attempt.school_id,
+                attempt_id=attempt.id,
+                question_id=item.question_id,
+                selected_options=norm_opts,
+                text_answer=item.text_answer,
+            )
+            db.add(ans)
+        else:
+            ans.selected_options = norm_opts
+            ans.text_answer = item.text_answer
+
+    db.commit()
+    db.refresh(attempt)
+    return attempt
+
+
+def get_assessment_analytics(
+    db: Session,
+    *,
+    assessment_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+) -> AssessmentAnalyticsResponse:
+    assessment = assessment_repo.get_assessment_by_id(db, assessment_id=assessment_id)
+    if assessment is None:
+        raise AppError(404, "ASSESSMENT_NOT_FOUND", "Assessment not found.")
+    _get_offering_and_check_teacher(
+        db, offering_id=assessment.subject_offering_id, user_id=actor_user_id
+    )
+
+    submitted_attempts = list(
+        db.scalars(
+            select(AssessmentAttempt).where(
+                AssessmentAttempt.school_id == assessment.school_id,
+                AssessmentAttempt.assessment_id == assessment.id,
+                AssessmentAttempt.status != "in_progress",
+            )
+        ).all()
+    )
+
+    scores = [a.total_score for a in submitted_attempts]
+    pcts = [
+        (a.total_score / a.max_score) * 100
+        for a in submitted_attempts
+        if a.max_score > 0
+    ]
+    total_switches = sum(a.tab_switch_count for a in submitted_attempts)
+    flagged = sum(1 for a in submitted_attempts if a.tab_switch_count > 0)
+
+    answers_by_q: dict[uuid.UUID, list[AssessmentAnswer]] = {}
+    for att in submitted_attempts:
+        for ans in att.answers or []:
+            answers_by_q.setdefault(ans.question_id, []).append(ans)
+
+    items: list[QuestionItemStat] = []
+    for q in assessment.questions or []:
+        q_answers = answers_by_q.get(q.id, [])
+        attempted_count = len(q_answers)
+        if q.question_type == "short_answer":
+            correct_count = sum(1 for a in q_answers if a.points_awarded >= (q.points * 0.5))
+        else:
+            correct_count = sum(1 for a in q_answers if a.is_correct is True)
+        acc = (
+            round((correct_count / attempted_count) * 100, 1)
+            if attempted_count > 0
+            else None
+        )
+        items.append(
+            QuestionItemStat(
+                question_id=q.id,
+                display_order=q.display_order,
+                prompt=q.prompt,
+                question_type=q.question_type,
+                points=q.points,
+                attempted_count=attempted_count,
+                correct_count=correct_count,
+                accuracy_pct=acc,
+            )
+        )
+
+    return AssessmentAnalyticsResponse(
+        assessment_id=assessment.id,
+        submitted_attempts=len(submitted_attempts),
+        average_score=round(sum(scores) / len(scores), 2) if scores else None,
+        average_pct=round(sum(pcts) / len(pcts), 1) if pcts else None,
+        highest_score=max(scores) if scores else None,
+        lowest_score=min(scores) if scores else None,
+        total_tab_switches=total_switches,
+        flagged_attempts=flagged,
+        items=items,
+    )

@@ -69,6 +69,13 @@ class Assessment(Base):
     show_results_immediately: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
     )
+    enable_proctoring: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
+    max_tab_switches: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    allow_calculator: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False
+    )
     total_points: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     published_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -183,6 +190,7 @@ class AssessmentAttempt(Base):
     graded_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    tab_switch_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )

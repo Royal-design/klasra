@@ -78,6 +78,9 @@ class AssessmentCreateRequest(BaseModel):
     shuffle_questions: bool = False
     shuffle_options: bool = False
     show_results_immediately: bool = False
+    enable_proctoring: bool = False
+    max_tab_switches: int | None = Field(default=None, ge=1, le=50)
+    allow_calculator: bool = False
 
     @field_validator("title")
     @classmethod
@@ -112,6 +115,9 @@ class AssessmentUpdateRequest(BaseModel):
     shuffle_questions: bool | None = None
     shuffle_options: bool | None = None
     show_results_immediately: bool | None = None
+    enable_proctoring: bool | None = None
+    max_tab_switches: int | None = Field(default=None, ge=1, le=50)
+    allow_calculator: bool | None = None
 
     @field_validator("title")
     @classmethod
@@ -158,6 +164,9 @@ class AssessmentResponse(BaseModel):
     shuffle_questions: bool
     shuffle_options: bool
     show_results_immediately: bool
+    enable_proctoring: bool = False
+    max_tab_switches: int | None = None
+    allow_calculator: bool = False
     total_points: float
     question_count: int = 0
     questions: list[AssessmentQuestionResponse] = []
@@ -198,6 +207,35 @@ class AttemptAnswerInput(BaseModel):
 
 class SubmitAttemptRequest(BaseModel):
     answers: list[AttemptAnswerInput] = Field(default_factory=list)
+    tab_switch_count: int | None = Field(default=None, ge=0, le=500)
+
+
+class AutosaveAttemptRequest(BaseModel):
+    answers: list[AttemptAnswerInput] = Field(default_factory=list)
+    tab_switch_count: int | None = Field(default=None, ge=0, le=500)
+
+
+class QuestionItemStat(BaseModel):
+    question_id: uuid.UUID
+    display_order: int
+    prompt: str
+    question_type: str
+    points: float
+    attempted_count: int
+    correct_count: int
+    accuracy_pct: float | None = None
+
+
+class AssessmentAnalyticsResponse(BaseModel):
+    assessment_id: uuid.UUID
+    submitted_attempts: int
+    average_score: float | None = None
+    average_pct: float | None = None
+    highest_score: float | None = None
+    lowest_score: float | None = None
+    total_tab_switches: int = 0
+    flagged_attempts: int = 0
+    items: list[QuestionItemStat] = []
 
 
 class GradeAnswerInput(BaseModel):
@@ -249,6 +287,7 @@ class AssessmentAttemptResponse(BaseModel):
     teacher_feedback: str | None
     is_published: bool
     published_at: datetime | None
+    tab_switch_count: int = 0
     answers: list[AssessmentAnswerResponse] = []
     created_at: datetime
     updated_at: datetime

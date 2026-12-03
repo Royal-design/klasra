@@ -13,6 +13,7 @@ from app.api.deps import (
 from app.core.config import Settings
 from app.db.session import get_db
 from app.schemas.assessment import (
+    AssessmentAnalyticsResponse,
     AssessmentAnswerResponse,
     AssessmentAttemptResponse,
     AssessmentCreateRequest,
@@ -20,6 +21,7 @@ from app.schemas.assessment import (
     AssessmentQuestionResponse,
     AssessmentResponse,
     AssessmentUpdateRequest,
+    AutosaveAttemptRequest,
     BulkQuestionCreateRequest,
     BulkQuestionParseResponse,
     GradeAttemptRequest,
@@ -80,6 +82,9 @@ def _to_assessment_response(
         shuffle_questions=a.shuffle_questions,
         shuffle_options=a.shuffle_options,
         show_results_immediately=a.show_results_immediately,
+        enable_proctoring=a.enable_proctoring,
+        max_tab_switches=a.max_tab_switches,
+        allow_calculator=a.allow_calculator,
         total_points=a.total_points,
         question_count=len(questions),
         questions=[_to_question_response(q, include_answers=include_answers) for q in questions],
@@ -123,6 +128,7 @@ def _to_attempt_response(attempt, *, reveal_scores: bool) -> AssessmentAttemptRe
         teacher_feedback=attempt.teacher_feedback if show else None,
         is_published=attempt.is_published,
         published_at=attempt.published_at,
+        tab_switch_count=attempt.tab_switch_count,
         answers=[
             AssessmentAnswerResponse(
                 id=ans.id,
@@ -445,6 +451,43 @@ def delete_assessment_attachment_endpoint(
         actor_user_id=auth.user.id,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/attempts/{attempt_id}/autosave",
+    response_model=AssessmentAttemptResponse,
+    summary="Autosave in-progress answers and proctoring tab-switch count (Enrolled Student)",
+)
+def autosave_attempt_endpoint(
+    attempt_id: uuid.UUID,
+    payload: AutosaveAttemptRequest,
+    auth: AuthContext = Depends(verify_csrf),
+    db: Session = Depends(get_db),
+) -> AssessmentAttemptResponse:
+    attempt = assessment_service.autosave_attempt(
+        db,
+        attempt_id=attempt_id,
+        payload=payload,
+        actor_user_id=auth.user.id,
+    )
+    return _to_attempt_response(attempt, reveal_scores=False)
+
+
+@router.get(
+    "/assessments/{assessment_id}/analytics",
+    response_model=AssessmentAnalyticsResponse,
+    summary="Get CBT question item analysis & integrity summary (Assigned Teacher)",
+)
+def get_assessment_analytics_endpoint(
+    assessment_id: uuid.UUID,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> AssessmentAnalyticsResponse:
+    return assessment_service.get_assessment_analytics(
+        db,
+        assessment_id=assessment_id,
+        actor_user_id=auth.user.id,
+    )
 
 
 @router.post(

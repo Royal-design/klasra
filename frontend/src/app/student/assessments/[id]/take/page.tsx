@@ -8,17 +8,22 @@ import {
   AlertCircle,
   ArrowLeft,
   Award,
+  Calculator,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  CloudCheck,
   FileCheck2,
   LayoutGrid,
   List,
   Loader2,
+  Maximize2,
   Send,
+  ShieldAlert,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ScientificCalculator } from "@/components/cbt/scientific-calculator";
 import { FileAttachmentList } from "@/components/media/video-embed";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -58,6 +63,9 @@ export default function StudentExamRunnerPage() {
   const [secondsLeft, setSecondsLeft] = React.useState<number | null>(null);
   const [viewMode, setViewMode] = React.useState<"focus" | "all">("focus");
   const [currentIndex, setCurrentIndex] = React.useState(0);
+  const [tabSwitchCount, setTabSwitchCount] = React.useState(0);
+  const [showCalculator, setShowCalculator] = React.useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = React.useState<string | null>(null);
   const startedRef = React.useRef(false);
   const autoSubmittedRef = React.useRef(false);
 
@@ -159,7 +167,10 @@ export default function StudentExamRunnerPage() {
       });
       return apiRequest<AssessmentAttempt>(`/attempts/${attempt.id}/submit`, {
         method: "POST",
-        body: JSON.stringify({ answers: payload }),
+        body: JSON.stringify({
+          answers: payload,
+          tab_switch_count: tabSwitchCount,
+        }),
       });
     },
     onSuccess: (result) => {
@@ -182,6 +193,87 @@ export default function StudentExamRunnerPage() {
       );
     },
   });
+
+  // 30-second background server autosave
+  const syncAnswersToServer = React.useCallback(
+    async (switchesOverride?: number) => {
+      if (!attempt || !assessment || submittedResult) return;
+      const payload = assessment.questions.map((q) => {
+        const entry = answers[q.id] || { selected: [], text: "" };
+        return {
+          question_id: q.id,
+          selected_options:
+            q.question_type === "short_answer" ? null : entry.selected,
+          text_answer:
+            q.question_type === "short_answer"
+              ? entry.text.trim() || null
+              : null,
+        };
+      });
+      try {
+        await apiRequest(`/attempts/${attempt.id}/autosave`, {
+          method: "POST",
+          body: JSON.stringify({
+            answers: payload,
+            tab_switch_count: switchesOverride ?? tabSwitchCount,
+          }),
+        });
+        setLastSyncedAt(
+          new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        );
+      } catch {
+        // Silent background retry next cycle
+      }
+    },
+    [attempt, assessment, submittedResult, answers, tabSwitchCount]
+  );
+
+  React.useEffect(() => {
+    if (!attempt || submittedResult) return;
+    const interval = window.setInterval(() => {
+      void syncAnswersToServer();
+    }, 30000);
+    return () => window.clearInterval(interval);
+  }, [attempt, submittedResult, syncAnswersToServer]);
+
+  // CBT Integrity Mode: track tab switches & optionally auto-submit
+  React.useEffect(() => {
+    if (!attempt || !assessment?.enable_proctoring || submittedResult) return;
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        setTabSwitchCount((prev) => {
+          const next = prev + 1;
+          void syncAnswersToServer(next);
+          if (
+            assessment.max_tab_switches &&
+            next >= assessment.max_tab_switches &&
+            !autoSubmittedRef.current
+          ) {
+            autoSubmittedRef.current = true;
+            toast.error(
+              `Maximum tab switches (${assessment.max_tab_switches}) reached. Submitting your exam...`
+            );
+            submitMutation.mutate();
+          } else {
+            toast.warning(
+              `Tab switch #${next} recorded.${
+                assessment.max_tab_switches
+                  ? ` Auto-submits at ${assessment.max_tab_switches}.`
+                  : ""
+              }`
+            );
+          }
+          return next;
+        });
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () =>
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [attempt, assessment, submittedResult, syncAnswersToServer, submitMutation]);
 
   // Countdown ticker + auto-submit on expiry
   React.useEffect(() => {
@@ -441,7 +533,23 @@ export default function StudentExamRunnerPage() {
   const activeQuestion = questions[currentIndex] || questions[0] || null;
 
   return (
-    <div className="min-h-screen bg-background">
+    <div
+      className={cn(
+        "min-h-screen bg-background",
+        assessment.enable_proctoring && "select-none"
+      )}
+      onCopy={(e) => {
+        if (assessment.enable_proctoring) {
+          e.preventDefault();
+          toast.warning("Copying is disabled during proctored CBT exams.");
+        }
+      }}
+      onContextMenu={(e) => {
+        if (assessment.enable_proctoring) {
+          e.preventDefault();
+        }
+      }}
+    >
       {/* Sticky Exam Top Bar */}
       <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -484,6 +592,53 @@ export default function StudentExamRunnerPage() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            {lastSyncedAt && (
+              <span className="hidden items-center gap-1 text-[11px] text-muted-foreground md:inline-flex">
+                <CloudCheck className="h-3.5 w-3.5 text-emerald-500" />
+                Saved {lastSyncedAt}
+              </span>
+            )}
+            {assessment.enable_proctoring && (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="hidden sm:inline-flex"
+                  onClick={() => {
+                    if (!document.fullscreenElement) {
+                      void document.documentElement.requestFullscreen?.();
+                    }
+                  }}
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  Fullscreen
+                </Button>
+                {tabSwitchCount > 0 && (
+                  <Badge
+                    variant="accent"
+                    className="border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400 font-mono text-xs"
+                  >
+                    <ShieldAlert className="mr-1 h-3 w-3" />
+                    Switches: {tabSwitchCount}
+                    {assessment.max_tab_switches
+                      ? `/${assessment.max_tab_switches}`
+                      : ""}
+                  </Badge>
+                )}
+              </>
+            )}
+            {assessment.allow_calculator && (
+              <Button
+                type="button"
+                size="sm"
+                variant={showCalculator ? "default" : "outline"}
+                onClick={() => setShowCalculator((s) => !s)}
+              >
+                <Calculator className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Calculator</span>
+              </Button>
+            )}
             {secondsLeft !== null && (
               <Badge
                 variant={secondsLeft < 120 ? "accent" : "outline"}
@@ -706,6 +861,9 @@ export default function StudentExamRunnerPage() {
           </div>
         )}
       </main>
+      {showCalculator && (
+        <ScientificCalculator onClose={() => setShowCalculator(false)} />
+      )}
     </div>
   );
 }
