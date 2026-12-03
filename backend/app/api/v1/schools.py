@@ -1,6 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, Query, Response, status
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import (
@@ -12,7 +13,10 @@ from app.api.deps import (
     require_school_role,
 )
 from app.core.config import Settings
+from app.core.errors import AppError
 from app.db.session import get_db
+from app.models.academic import Subject, YearLevel
+from app.models.school import School
 from app.services.email import EmailProvider
 from app.schemas.pagination import (
     PaginatedResponse,
@@ -21,6 +25,7 @@ from app.schemas.pagination import (
     get_pagination_params,
 )
 from app.schemas.school import (
+    PublicSchoolProfileResponse,
     SchoolCreateRequest,
     SchoolCreateResponse,
     SchoolResponse,
@@ -34,6 +39,68 @@ from app.services.school import (
 )
 
 router = APIRouter(prefix="/schools", tags=["schools"])
+
+
+@router.get(
+    "/public/{slug}",
+    response_model=PublicSchoolProfileResponse,
+    summary="Public school landing page profile & branding by slug (Active schools only)",
+)
+def get_public_school_profile_endpoint(
+    slug: str,
+    db: Session = Depends(get_db),
+) -> PublicSchoolProfileResponse:
+    normalized_slug = slug.strip().lower()
+    school = db.scalar(
+        select(School).where(School.slug == normalized_slug, School.status == "active")
+    )
+    if school is None:
+        raise AppError(404, "SCHOOL_NOT_FOUND", "School not found.")
+
+    cfg = school.terminology_config or {}
+    levels = list(
+        db.scalars(
+            select(YearLevel.name)
+            .where(YearLevel.school_id == school.id)
+            .order_by(YearLevel.display_order.asc(), YearLevel.name.asc())
+        ).all()
+    )
+    subject_count = int(
+        db.scalar(
+            select(func.count()).select_from(Subject).where(Subject.school_id == school.id)
+        )
+        or 0
+    )
+    raw_gallery = cfg.get("gallery_images", "")
+    gallery = [
+        u.strip()
+        for u in raw_gallery.split(",")
+        if u.strip() and (u.strip().startswith("/") or u.strip().startswith("https://"))
+    ]
+    brand_color = cfg.get("brand_color", "#059669")
+    if not (isinstance(brand_color, str) and len(brand_color) == 7 and brand_color.startswith("#")):
+        brand_color = "#059669"
+
+    return PublicSchoolProfileResponse(
+        name=school.name,
+        slug=school.slug,
+        school_type=cfg.get("school_type") or "secondary",
+        motto=cfg.get("motto") or "",
+        about_text=cfg.get("about_text") or "",
+        admissions_note=cfg.get("admissions_note") or "",
+        brand_color=brand_color,
+        logo_url=cfg.get("logo_url") or "",
+        hero_image_url=cfg.get("hero_image_url") or "",
+        gallery_images=gallery,
+        contact_email=cfg.get("contact_email") or "",
+        contact_phone=cfg.get("contact_phone") or "",
+        address=cfg.get("address") or "",
+        year_level_label=cfg.get("year_level_label") or "Year Level",
+        term_label=cfg.get("term_label") or "Term",
+        class_group_label=cfg.get("class_group_label") or "Class Group",
+        year_levels=levels,
+        subject_count=subject_count,
+    )
 
 
 @router.post(

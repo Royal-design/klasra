@@ -68,6 +68,27 @@ class SchoolResponse(BaseModel):
     updated_at: datetime
 
 
+class PublicSchoolProfileResponse(BaseModel):
+    name: str
+    slug: str
+    school_type: str = "secondary"
+    motto: str = ""
+    about_text: str = ""
+    admissions_note: str = ""
+    brand_color: str = "#059669"
+    logo_url: str = ""
+    hero_image_url: str = ""
+    gallery_images: list[str] = []
+    contact_email: str = ""
+    contact_phone: str = ""
+    address: str = ""
+    year_level_label: str = "Year Level"
+    term_label: str = "Term"
+    class_group_label: str = "Class Group"
+    year_levels: list[str] = []
+    subject_count: int = 0
+
+
 class SchoolCreateResponse(BaseModel):
     school: SchoolResponse
     initial_admin_user_id: uuid.UUID
